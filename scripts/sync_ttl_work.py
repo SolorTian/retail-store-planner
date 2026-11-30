@@ -12,7 +12,7 @@ from test_ttl_export import company_session
 
 FIELDS = {
  'id':['工作ID','工作 ID'], 'code':['店家代碼','客戶代碼'], 'name':['店家名稱','客戶名稱'],
- 'owner':['業務員','執行人員'], 'channel':['店家型態','通路別'], 'grade':['客戶階級','階級'],
+ 'owner':['業務員','執行人員'], 'channel':['通路','通路別','店家型態'], 'workChannel':['通路','通路別'], 'storeType':['店家型態','店家類型'], 'grade':['客戶階級','階級'],
  'plannedAt':['工作可執行期間'], 'createdAt':['建立時間'], 'checkInAt':['打卡時間','到站時間'],
  'gpsCheckInAt':['到點GPS時間'],
  'completedAt':['工作完成日期'], 'checkOutAt':['離站時間','退卡時間'],
@@ -49,7 +49,7 @@ def parse_work(data):
    item={}
    for k,i in ix.items():
     value=row[i] if i is not None and i<len(row) else None
-    if k=='signalAbnormal':item[k]=(str(value if value is not None else '').strip()!='否') if i is not None else None
+    if k=='signalAbnormal':item[k]=True if str(value if value is not None else '').strip()=='是' else False if str(value if value is not None else '').strip()=='否' else None
     elif k=='signalValue':item[k]=str(value if value is not None else '').strip()[:300] if i is not None else None
     elif k in FLAGS:item[k]=flag(value)
     elif k in NUMBERS:
@@ -62,7 +62,7 @@ def parse_work(data):
    if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',item['id']):raise ValueError('Invalid work ID')
    items[item['id']]=item
    if len(items)>50000:raise ValueError('Work report too large')
-  return {'policyVersion':2,'items':list(items.values()),'columns':[k for k,i in ix.items() if i is not None], 'timeBasis':'checkOutAt' if ix['checkOutAt'] is not None else 'completedAt'}
+  return {'policyVersion':2,'items':list(items.values()),'columns':[k for k,i in ix.items() if i is not None], 'timeBasis':'completedAt'}
  finally:workbook.close()
 
 def work_range(year,month):
