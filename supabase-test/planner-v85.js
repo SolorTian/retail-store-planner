@@ -1,0 +1,13 @@
+// Refresh the current user's verified catalogue without discarding routes or drafts.
+let forceCatalogue85=false;
+const refreshBefore85=refreshMonth68;
+refreshMonth68=async function(force=false){if(refreshing68||busy47())return false;forceCatalogue85=force;try{return await refreshBefore85(force);}catch(e){showError48(e.message||'更新公司名單失敗，路線與草稿仍保留。');return false;}finally{forceCatalogue85=false;}};
+const callBefore85=scheduleCall45;
+scheduleCall45=async function(action,extra={}){if(action!=='prepare'||!forceCatalogue85)return callBefore85(action,extra);if(!allowedSchedule45())return null;const uid=cloudUser.uid,id=schedule45.id;const prepared=plannerResult(await supabasePlannerClient.rpc('planner_schedule',{action:'prepare',request_id:id,period:extra.period,payload:{refreshCatalogue85:true}}));if(!allowedSchedule45()||cloudUser.uid!==uid||schedule45.id!==id)return null;if(!prepared)return null;return callBefore85('dispatch');};
+const autoRefreshAttempts85=new Set(),syncBefore85=syncRouteDraft56;
+syncRouteDraft56=function(force=false){syncBefore85(force);if(!allowedSchedule45()||activeView!=='schedule'||refreshing68||busy47()||pollDepth56||!schedule45.state?.catalog||!['ready','done'].includes(schedule45.state.status))return;const missing=selectedRecords().filter(r=>r.kind!=='personal'&&scheduleMatches85(r,schedule45.state.catalog.customers).length!==1);if(!missing.length)return;const key=cloudUser.uid+':'+todayRouteDate()+':'+period68();if(autoRefreshAttempts85.has(key)){status56.textContent='公司排班名單尚無法唯一對應：'+missing.map(r=>r.name).join('、')+'。可按「更新公司名單」重讀；若仍沒有，請確認業務王本人名下已完成客戶移轉。';return;}autoRefreshAttempts85.add(key);status56.textContent='偵測到新轉入或尚未對應的路線店家，正在更新本人公司名單；草稿與路線已保留…';queueMicrotask(()=>refreshMonth68(true));};
+scheduleSource52=function(company){const found=scheduleMatches85(company,scopeRecords());return found.length===1?found[0]:{...company,req:0};};
+const pollBefore85=pollSchedule45;
+pollSchedule45=async function(){const uid=cloudUser?.uid,id=schedule45.id;await pollBefore85();if(allowedSchedule45()&&cloudUser.uid===uid&&schedule45.id===id&&schedule45.state?.status==='ready'&&rebase68?.uid===uid)drawScheduleCatalogue45();};
+const loadButton85=document.getElementById('scheduleLoad45');loadButton85.textContent='更新公司名單';loadButton85.title='重新讀取本人業務王最新名單，保留路線及排班草稿';
+releaseButton.textContent='v1.85';releaseButton.setAttribute('aria-label','版本 v1.85，查看更新紀錄');const release85=el58('article','','release-entry');release85.innerHTML='<b>v1.85</b><time>2026-12-01</time><p>修正當天新移轉客戶仍沿用舊排班名單：路線店家無法對應時自動重讀本人名單一次，並提供更新公司名單按鈕；保留路線、草稿及已調整問卷，依代碼與通路安全對應同名店家，不自動上傳排班。</p>';releaseHistory.querySelector('h2').after(release85);if(activeView==='schedule')queueRouteSync56();

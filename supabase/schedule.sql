@@ -30,7 +30,7 @@ begin
   if not exists(select 1 from public.planner_credentials c where c.owner_id=auth.uid() and c.data->>'verified'='true') then raise exception 'Verified company binding required';end if;
   if (select count(*) from planner_private.schedule_requests where owner_id=auth.uid() and created_at>now()-interval '1 hour')>=20 then raise exception 'Too many requests';end if;
   perform pg_advisory_xact_lock(hashtextextended('schedule-cache:'||auth.uid()::text||':'||period,0));
-  select q.* into cached from planner_private.schedule_requests q join public.planner_credentials c on c.owner_id=q.owner_id and md5(c.envelope)=q.binding_fingerprint where q.owner_id=auth.uid() and q.period=planner_schedule.period and q.catalog is not null and timezone('Asia/Taipei',q.created_at)::date=today order by q.created_at desc limit 1;
+  select q.* into cached from planner_private.schedule_requests q join public.planner_credentials c on c.owner_id=q.owner_id and md5(c.envelope)=q.binding_fingerprint where q.owner_id=auth.uid() and q.period=planner_schedule.period and q.catalog is not null and timezone('Asia/Taipei',q.created_at)::date=today and coalesce(payload->>'refreshCatalogue85','false') <> 'true' order by q.created_at desc limit 1;
   insert into planner_private.schedule_requests(id,owner_id,period,binding_fingerprint) select request_id,auth.uid(),period,md5(c.envelope) from public.planner_credentials c where c.owner_id=auth.uid() on conflict do nothing;
   if cached.id is not null then update planner_private.schedule_requests set catalog=cached.catalog,status='ready',updated_at=now() where id=request_id and owner_id=auth.uid() and status='pending';end if;
  end if;
