@@ -4,7 +4,7 @@
   "sourceName": "台灣中油95無鉛汽油歷史牌價",
   "method": "daily_weighted",
   "asOf": "2026-12-04",
-  "fetchedAt": "2026-12-04T05:31:15.081536+08:00",
+  "fetchedAt": "2026-12-04T19:01:30.901096+08:00",
   "latestEffectiveDate": "2026-11-30",
   "months": {
     "2020-02": {
