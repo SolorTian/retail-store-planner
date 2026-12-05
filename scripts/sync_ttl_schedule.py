@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 from cryptography.hazmat.primitives import serialization
 from sync_global_daily import decrypt_binding
 from test_ttl_export import company_session
+from schedule_office86 import OFFICE_ID,enrich_catalog,prepare_office,execute_office
 
 class Node:
  def __init__(self,tag='',attrs=(),parent=None):self.tag=tag;self.a=dict(attrs);self.children=[];self.parent=parent
@@ -126,7 +127,8 @@ def execute_single(request,period,user,plan=None,today=None):
  return {'verified':verified,'created':len(confirmed),'requested':len(selected),'skipped':len(skipped),'message':'業務王已回讀確認排班。' if verified else '送出結果尚未完整確認，請至業務王核對；系統不會自動重送。','responseInterrupted':post_error}
 
 def execute(request,period,user,plan=None,today=None,progress=None):
- if plan is None or 'groups' not in plan:return execute_single(request,period,user,plan,today)
+ if plan is None:return enrich_catalog(request,period,user,execute_single(request,period,user),parse_batch)
+ if 'groups' not in plan:return execute_single(request,period,user,plan,today)
  groups=plan.get('groups',[plan])
  if not isinstance(groups,list) or not 1<=len(groups)<=10:raise ValueError('Invalid task settings')
  today=today or datetime.now(ZoneInfo('Asia/Taipei')).date()
@@ -146,13 +148,20 @@ def execute(request,period,user,plan=None,today=None,progress=None):
    _,html=request(f"/ubmsys_task/batch/{user['user_id']}/{month}")
    catalog,states,_=parse_batch(html.decode('utf-8'),month,user)
    part={**group,'cells':cells}
-   validate_plan(part,catalog,states,today)
-   jobs.append((month,part))
+   office_cells=[c for c in cells if str(c.get('store'))==OFFICE_ID and not any(x['id']==OFFICE_ID for x in catalog['customers'])]
+   ordinary=[c for c in cells if c not in office_cells]
+   if ordinary:
+    normal={**group,'cells':ordinary};validate_plan(normal,catalog,states,today);jobs.append((month,normal,False))
+   if office_cells:
+    office={**group,'cells':office_cells}
+    source,selected,skipped,before=prepare_office(request,month,user,office,today,parse_batch,validate_plan)
+    validate_plan(office,catalog,{(OFFICE_ID,c['date']):False for c in office_cells},today)
+    jobs.append((month,office,True))
  if not 1<=total<=300:raise ValueError('Invalid task count')
  created=0;skipped=0;finished=0
- for index,(month,part) in enumerate(jobs):
+ for index,(month,part,is_office) in enumerate(jobs):
   if progress:progress({'message':f'正在上傳第 {index+1}/{len(jobs)} 組，並回讀核對。','completedGroups':finished,'totalGroups':len(jobs),'created':created,'skipped':skipped})
-  try:result=execute_single(request,month,user,part,today)
+  try:result=execute_office(request,month,user,part,today,parse_batch,validate_plan) if is_office else execute_single(request,month,user,part,today)
   except Exception:
    return {'verified':False,'created':created,'skipped':skipped,'completedGroups':finished,'totalGroups':len(jobs),'message':'部分工作結果未能確認，已停止後續組別；請至業務王核對，不會自動重送。'}
   created+=result.get('created',0);skipped+=result.get('skipped',0)
@@ -196,7 +205,3 @@ def main():
   rpc('fail',job_id)
   raise RuntimeError('Schedule request incomplete; inspect private status, never replay an uncertain write.') from None
 if __name__=='__main__':main()
-
-
-
-
