@@ -1,0 +1,7 @@
+// Explicitly selecting an office again reverses only that office's draft suppression.
+function restoreOfficeDates87(keys,dates){const next=new Set(keys);for(const d of dates)next.delete(d+':7117');return next;}
+function readdOffice87(){if(!allowedSchedule45()||busy47())return;context56();suppressed56=restoreOfficeDates87(suppressed56,pickedDates48());saveSuppressed56();queueRouteSync56();}
+officeCheck86.onchange=()=>{if(!allowedSchedule45()||busy47())return;deviceWrite37('planner-office86:'+officeContext86,{enabled:officeCheck86.checked});if(officeCheck86.checked)readdOffice87();else queueRouteSync56();};
+const officeDrawBefore87=drawPlanningRoute51;
+drawPlanningRoute51=function(){officeDrawBefore87();const box=document.getElementById('officeRouteState86');if(!box||!allowedSchedule45()||!officeCheck86.checked)return;const c=schedule45.state?.catalog,days=pickedDates48(),confirmed=evidence56(schedule45.state);if(!days.length||!c?.customers.some(x=>x.id==='7117'))return;const missing=days.some(d=>!confirmed.has(d+':7117')&&!schedule45.cells.has(d+':7117'));if(missing){const b=makeAction('加入草稿',readdOffice87);b.type='button';b.disabled=busy47();box.append(b);}};
+releaseButton.textContent='v1.87';releaseButton.setAttribute('aria-label','版本 v1.87，查看更新紀錄');const release87=el58('article','','release-entry');release87.innerHTML='<b>v1.87</b><time>2026-12-05</time><p>修正清空或移除草稿後，重新勾選營業所卻仍被略過的問題；重新勾選會解除該營業所所選日期的略過記錄，也可在營業所列按加入草稿，不影響其他已移除店家。</p>';releaseHistory.querySelector('h2').after(release87);if(activeView==='schedule')drawPlanningRoute51();
