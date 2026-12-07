@@ -6,7 +6,7 @@ from html.parser import HTMLParser
 from cryptography.hazmat.primitives import serialization
 from sync_global_daily import decrypt_binding
 from test_ttl_export import company_session
-from schedule_office86 import OFFICE_ID,enrich_catalog,prepare_office,execute_office
+from schedule_office86 import OFFICE_ID,enrich_catalog,prepare_office,execute_office,office_targets88
 
 class Node:
  def __init__(self,tag='',attrs=(),parent=None):self.tag=tag;self.a=dict(attrs);self.children=[];self.parent=parent
@@ -140,6 +140,8 @@ def execute(request,period,user,plan=None,today=None,progress=None):
    key=(cell.get('store'),cell.get('date'))
    if key in seen:raise ValueError('Duplicate task across groups')
    seen.add(key);total+=1
+   if str(cell.get('store'))==OFFICE_ID:total+=office_targets88({'cells':[cell]})[cell['date']]-1
+   elif 'requiredTasks88' in cell:raise ValueError('Task count only applies to office')
    date.fromisoformat(key[1]);target=key[1][:7]
    if target!=period and not today<=date.fromisoformat(key[1])<=date.fromordinal(today.toordinal()+6):raise ValueError('Unavailable task date or store')
    by_month.setdefault(target,[]).append(cell)
@@ -148,7 +150,7 @@ def execute(request,period,user,plan=None,today=None,progress=None):
    _,html=request(f"/ubmsys_task/batch/{user['user_id']}/{month}")
    catalog,states,_=parse_batch(html.decode('utf-8'),month,user)
    part={**group,'cells':cells}
-   office_cells=[c for c in cells if str(c.get('store'))==OFFICE_ID and not any(x['id']==OFFICE_ID for x in catalog['customers'])]
+   office_cells=[c for c in cells if str(c.get('store'))==OFFICE_ID]
    ordinary=[c for c in cells if c not in office_cells]
    if ordinary:
     normal={**group,'cells':ordinary};validate_plan(normal,catalog,states,today);jobs.append((month,normal,False))
@@ -158,17 +160,17 @@ def execute(request,period,user,plan=None,today=None,progress=None):
     validate_plan(office,catalog,{(OFFICE_ID,c['date']):False for c in office_cells},today)
     jobs.append((month,office,True))
  if not 1<=total<=300:raise ValueError('Invalid task count')
- created=0;skipped=0;finished=0
+ created=0;skipped=0;finished=0;office_confirmed88=set()
  for index,(month,part,is_office) in enumerate(jobs):
   if progress:progress({'message':f'正在上傳第 {index+1}/{len(jobs)} 組，並回讀核對。','completedGroups':finished,'totalGroups':len(jobs),'created':created,'skipped':skipped})
   try:result=execute_office(request,month,user,part,today,parse_batch,validate_plan) if is_office else execute_single(request,month,user,part,today)
   except Exception:
    return {'verified':False,'created':created,'skipped':skipped,'completedGroups':finished,'totalGroups':len(jobs),'message':'部分工作結果未能確認，已停止後續組別；請至業務王核對，不會自動重送。'}
-  created+=result.get('created',0);skipped+=result.get('skipped',0)
+  created+=result.get('created',0);skipped+=result.get('skipped',0);office_confirmed88.update(result.get('officeConfirmedDates88',[]))
   if not result.get('verified'):
    return {**result,'created':created,'skipped':skipped,'completedGroups':finished,'totalGroups':len(jobs),'message':'部分工作結果未能確認，已停止後續組別；請至業務王核對，不會自動重送。'}
   finished+=1
- return {'verified':True,'created':created,'skipped':skipped,'completedGroups':finished,'totalGroups':len(jobs),'message':'業務王已回讀確認全部排班。'}
+ return {'officeConfirmedDates88':sorted(office_confirmed88),'verified':True,'created':created,'skipped':skipped,'completedGroups':finished,'totalGroups':len(jobs),'message':'業務王已回讀確認全部排班。'}
 
 def rpc(action,job_id,payload=None):
  base=os.environ['SUPABASE_URL'];key=os.environ['SUPABASE_SERVICE_ROLE_KEY']

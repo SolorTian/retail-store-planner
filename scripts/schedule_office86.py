@@ -7,7 +7,7 @@ OFFICE_ID='7117'
 OFFICE_NAME='龍潭營業所'
 
 def office_source(request,period,user,parse_batch):
- if not user.get('dept_id') or user.get('user_name')=='1502':return None
+ if not user.get('dept_id'):return None
  url,body=request('/ubmsys_task/batchlists')
  if '/login' in url:raise ValueError('Company session expired')
  page=body.decode('utf-8');m=re.search(r'var\s+user_group\s*=\s*',page)
@@ -41,18 +41,29 @@ def read_personal_office(request,period,user):
  rows=parse_work(data)['items'];found={}
  for row in rows:
   if row.get('owner','').lstrip('*＊ ').strip()!=user['user_name'].lstrip('*＊ ').strip() or row.get('name','').strip()!=OFFICE_NAME:continue
-  stamp=re.match(r'^(20\d{2}-\d{2}-\d{2})[ T]08:00(?::00)?(?:\D|$)',row.get('plannedAt',''))
+  if re.search(r'取消|刪除|作廢',row.get('status','')):continue
+  stamp=re.match(r'^(20\d{2}-\d{2}-\d{2})[ T]\d{2}:\d{2}',row.get('plannedAt',''))
   if stamp and row.get('id'):found.setdefault(stamp[1],set()).add(row['id'])
  return found
 
+def office_targets88(plan):
+ targets={}
+ for cell in plan.get('cells',[]):
+  n=cell.get('requiredTasks88',1)
+  if type(n) is not int or n not in (1,2) or str(cell.get('store'))!=OFFICE_ID:raise ValueError('Invalid office task count')
+  if cell['date'] in targets:raise ValueError('Duplicate office date')
+  targets[cell['date']]=n
+ return targets
+
 def enrich_catalog(request,period,user,catalog,parse_batch):
- catalog['officeSupport86']=True
- if any(c['id']==OFFICE_ID for c in catalog['customers']):return catalog
- source=office_source(request,period,user,parse_batch)
- if not source:return catalog
- existing=read_personal_office(request,period,user)
- office={**source['office'],'existing':sorted(existing),'available':[f'{period}-{n:02d}' for n in range(1,calendar.monthrange(*map(int,period.split('-')))[1]+1) if f'{period}-{n:02d}' not in existing],'office86':True}
- catalog['customers'].append(office)
+ catalog['officeSupport86']=True;catalog['officePolicy88']=2
+ own=[c for c in catalog['customers'] if c['id']==OFFICE_ID and c['name'].strip()==OFFICE_NAME]
+ source=office_source(request,period,user,parse_batch) if not own else None
+ original=own[0] if own else source['office'] if source else None
+ if original is None:return catalog
+ existing=read_personal_office(request,period,user);counts={d:len(ids) for d,ids in existing.items()};full={d for d,n in counts.items() if n>=2}
+ office={**original,'existing':sorted(full),'existingCounts88':counts,'available':[f'{period}-{n:02d}' for n in range(1,calendar.monthrange(*map(int,period.split('-')))[1]+1) if f'{period}-{n:02d}' not in full],'office86':True}
+ catalog['customers']=[c for c in catalog['customers'] if c['id']!=OFFICE_ID]+[office]
  return catalog
 
 def prepare_office(request,period,user,plan,today,parse_batch,validate_plan):
@@ -61,25 +72,34 @@ def prepare_office(request,period,user,plan,today,parse_batch,validate_plan):
  if any(str(c.get('store'))!=OFFICE_ID for c in plan.get('cells',[])):raise ValueError('Invalid office location')
  # Shared employee existing flags are deliberately replaced with the assignee's evidence.
  existing=read_personal_office(request,period,user)
- states={key:(key[1] in existing) for key in source['states'] if key[0]==OFFICE_ID}
+ targets=office_targets88(plan)
+ states={key:(len(existing.get(key[1],set()))>=targets.get(key[1],1)) for key in source['states'] if key[0]==OFFICE_ID}
  catalog={**source['catalog'],'customers':[source['office']]}
  selected,skipped=validate_plan(plan,catalog,states,today)
  return source,selected,skipped,existing
 
 def execute_office(request,period,user,plan,today,parse_batch,validate_plan):
  source,selected,skipped,before=prepare_office(request,period,user,plan,today,parse_batch,validate_plan)
- if not selected:return {'verified':True,'created':0,'skipped':len(skipped)}
+ targets=office_targets88(plan);current=before
+ existing_count=sum(min(target,len(before.get(d,set()))) for d,target in targets.items())
  blocked={'data','user_ids[]','task_str_time','task_type','task_proc_id','task_matter_id[]','task_title'}
- fields=[(k,v) for k,v in source['hidden'] if k not in blocked]
- # Only the bound visitor is ever sent as the assignee, not the shared matrix owner.
- fields.extend([('user_ids[]',str(user['user_id'])),('task_str_time','08:00'),('task_type',source['catalog']['flowValues'][plan['type']]),('task_title','常態工作'),('data',','.join(source['states'].tokens[k] for k in selected)+',')])
- if plan['type']=='1':fields.append(('task_proc_id',plan['package']))
- else:fields.extend(('task_matter_id[]',step) for step in plan['custom'])
- interrupted=False
- try:request(source['path'],fields)
- except Exception:interrupted=True
- try:
-  after=read_personal_office(request,period,user)
-  confirmed=[k for k in selected if after.get(k[1],set())-before.get(k[1],set())]
- except Exception:confirmed=[]
- return {'verified':len(confirmed)==len(selected),'created':len(confirmed),'skipped':len(skipped),'responseInterrupted':interrupted}
+ created=0;interrupted=False
+ # Each round is a distinct missing task, never a retry of an uncertain POST.
+ for _ in range(2):
+  needed=[k for k in selected if len(current.get(k[1],set()))<targets[k[1]]]
+  if not needed:break
+  fields=[(k,v) for k,v in source['hidden'] if k not in blocked]
+  fields.extend([('user_ids[]',str(user['user_id'])),('task_str_time','08:00'),('task_type',source['catalog']['flowValues'][plan['type']]),('task_title','常態工作'),('data',','.join(source['states'].tokens[k] for k in needed)+',')])
+  if plan['type']=='1':fields.append(('task_proc_id',plan['package']))
+  else:fields.extend(('task_matter_id[]',step) for step in plan['custom'])
+  post_error=False
+  try:request(source['path'],fields)
+  except Exception:post_error=True;interrupted=True
+  try:after=read_personal_office(request,period,user)
+  except Exception:return {'verified':False,'created':created,'skipped':existing_count,'responseInterrupted':interrupted}
+  increments={k:len(after.get(k[1],set())-current.get(k[1],set())) for k in needed}
+  created+=sum(min(1,n) for n in increments.values())
+  if any(n<1 for n in increments.values()):return {'verified':False,'created':created,'skipped':existing_count,'responseInterrupted':interrupted}
+  current=after
+ verified=all(len(current.get(d,set()))>=target for d,target in targets.items())
+ return {'verified':verified,'created':created,'skipped':existing_count,'responseInterrupted':interrupted,'officeConfirmedDates88':[d for d in targets if len(current.get(d,set()))>=2]}
