@@ -15,7 +15,7 @@ const report20=renderReport;renderReport=function(){report20();document.querySel
 const search20=document.getElementById('search');search20.oninput=()=>render();
 resetFilters=function(){channelFocus='';groups.clear();missingOnly=false;reportSpecialStatus20='';status20.value='all';search20.value='';render();};
 const work20=renderWorkPanel;renderWorkPanel=function(){work20();document.querySelectorAll('#workDashboard .work-stats .stat').forEach(el=>{if(/^(總工作|完成工作|服務點|待核對工作)/.test(el.querySelector('label')?.textContent||''))el.remove();});};
-const routeControls20=document.querySelector('.route-controls'),pick20=[...routeControls20.querySelectorAll('button')].find(b=>b.getAttribute('onclick')?.includes("switchView('list')"));
+const routeControls20=document.querySelector('.route-controls'),pick20=[...routeControls20.querySelectorAll('button')].find(b=>b.getAttribute('onclick')?.includes("switchView('list')"))||makeAction('選店安排',()=>switchView('list'));
 pick20.textContent='選店安排';pick20.classList.add('primary');
 const options20=document.createElement('div');options20.className='route-toggles20';options20.append(document.querySelector('.suggestBtn'),depotChoice);
 routeControls20.replaceChildren(pick20,clearRouteButton,options20);

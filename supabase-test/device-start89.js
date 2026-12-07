@@ -14,8 +14,11 @@
   const note=document.createElement('div');note.style.cssText='position:sticky;top:0;padding:12px;background:#e6f4ef;color:#183f38;border-radius:10px;margin-bottom:12px';note.textContent='上次頁面 · 正在背景接續登入與最新資料…';
   const body=document.createElement('div');body.inert=true;const template=document.createElement('template');template.innerHTML=saved.html;
   template.content.querySelectorAll('script,iframe,object,embed,style,link,form,input[type=password],input[type=hidden]').forEach(x=>x.remove());
-  template.content.querySelectorAll('*').forEach(x=>{for(const a of [...x.attributes])if(a.name==='id'||a.name.startsWith('on')||['href','src','srcset','srcdoc','formaction'].includes(a.name))x.removeAttribute(a.name);});body.append(template.content);
-  preview.append(note,body);document.body.append(preview);const style=document.createElement('style');style.textContent='body:has(#devicePreview89) #accountGate{visibility:hidden}#devicePreview89 .panel{display:block!important}';preview.append(style);
+  template.content.querySelectorAll('*').forEach(x=>{for(const a of [...x.attributes])if(a.name.startsWith('on')||['href','src','srcset','srcdoc','formaction'].includes(a.name))x.removeAttribute(a.name);});body.append(template.content);
+  // Shadow DOM keeps saved IDs, classes and controls out of every live document selector.
+  const host=document.createElement('div'),shadow=host.attachShadow({mode:'closed'});for(const style of document.head.querySelectorAll('style'))shadow.append(style.cloneNode(true));
+  const visible=document.createElement('style');visible.textContent='.panel{display:block!important}';shadow.append(visible,body);
+  preview.append(note,host);document.body.append(preview);const style=document.createElement('style');style.textContent='body:has(#devicePreview89) #accountGate{visibility:hidden}';preview.append(style);
   setTimeout(remove,20000);
  };if(document.body)show();else document.addEventListener('DOMContentLoaded',show,{once:true});
 })();
