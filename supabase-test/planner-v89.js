@@ -16,7 +16,7 @@ function showStatus89(automatic=false){
   else add('以上為你的實際更新紀錄；未列出的資料尚未確認更新。');
  }else add(globalDaily36.state?.status==='pending'?'本時段正在背景更新，完成後會提示；目前可使用上次資料。':'目前尚未確認今天的更新完成紀錄，保留上次資料。');
  const hour=PlannerStatus89.clock(Date.now()).hour,next=n?.next||((hour<8?'今天 08:00 起':hour<15?'今天 15:00 起':'明天 08:00 起')+'，由第一位已登入成員開啟網站後觸發。');add('下一次更新：'+next,'update-next89');
- add('每天上午 08:00、下午 15:00 各觸發一次；完成時間依實際讀取進度。');openModal('updateNotice89');return true;
+ add('每天上午 08:00、下午 15:00 各觸發一次；完成時間依實際讀取進度。');openModal('updateNotice89');if(n?.full&&!automatic){try{localStorage.setItem('planner-update-seen89:'+cloudUser.uid+':'+n.day+':'+n.slot,n.stamp);}catch{}}return true;
 }
 async function updateNotice89(){
  if(!plannerAccessReady()){statusButton89.hidden=true;return;}
@@ -39,10 +39,11 @@ function savePage89(){
  const clone=panel.cloneNode(true);clone.querySelectorAll('script,iframe,object,embed,style,link,form,input[type=password],input[type=hidden]').forEach(x=>x.remove());
  clone.querySelectorAll('input,textarea,select').forEach((x,i)=>{const original=panel.querySelectorAll('input,textarea,select')[i];if(original&&x.tagName==='INPUT')x.setAttribute('value',original.value);});
  const label=document.createElement('h2');label.textContent=cloudUser.displayName||'上次頁面';const html=label.outerHTML+clone.outerHTML;if(html.length>1000000)return;
- try{localStorage.setItem(PlannerStart89.key,JSON.stringify({uid:cloudUser.uid,view:activeView,html}));}catch{}
+ try{const text=JSON.stringify({uid:cloudUser.uid,view:activeView,html});if(localStorage.getItem(PlannerStart89.key)!==text)localStorage.setItem(PlannerStart89.key,text);}catch{}
 }
-const gateBefore89=refreshAccountGate;refreshAccountGate=function(){gateBefore89();if(plannerAccessReady()){PlannerStart89.remove();clearTimeout(previewTimer89);previewTimer89=setTimeout(savePage89,800);}else if(cloudUser&&PlannerStart89.sessionUid()!==cloudUser.uid)PlannerStart89.remove();};
-const switchBefore89=switchView;switchView=function(...args){const result=switchBefore89(...args);clearTimeout(previewTimer89);previewTimer89=setTimeout(savePage89,800);return result;};
+function schedulePage89(){if(!previewTimer89)previewTimer89=setTimeout(()=>{previewTimer89=null;savePage89();},800);}
+const gateBefore89=refreshAccountGate;refreshAccountGate=function(){gateBefore89();if(plannerAccessReady()){PlannerStart89.remove();schedulePage89();}else if(cloudUser&&PlannerStart89.sessionUid()!==cloudUser.uid)PlannerStart89.remove();};
+const switchBefore89=switchView;switchView=function(...args){const result=switchBefore89(...args);schedulePage89();return result;};
 window.addEventListener('pagehide',savePage89);document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateNotice89();runDailyRefresh();}});
 // Explicit sign out clears the last-page preview; a new account cannot inherit it.
 initCloud().then(()=>{const before=authApi.signOut;authApi.signOut=async function(...args){try{localStorage.removeItem(PlannerStart89.key);}catch{}PlannerStart89.remove();return before.apply(this,args);};refreshAccountGate();}).catch(()=>{});
