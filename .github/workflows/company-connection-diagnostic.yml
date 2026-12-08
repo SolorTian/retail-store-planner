@@ -1,0 +1,17 @@
+name: Read-only company connection diagnostic
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/diagnose_company_connection.py]
+permissions:
+  contents: read
+jobs:
+  public-login:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check public login response without credentials
+        run: python scripts/diagnose_company_connection.py
+
