@@ -129,9 +129,16 @@ def export_one(page,a,period,kind,dest):
         for row in page.locator('tr').all():
             text=row.locator('td').first.inner_text() if row.locator('td').count() else ''
             if re.search(r'(?:[-－]|^)'+re.escape(staff)+r'$',text.strip()):matches += row.locator('a[href]').evaluate_all('(ns)=>ns.map(n=>n.getAttribute("href"))')
-        url=next((origin_url(x) for x in matches if urlsplit(urljoin(ORIGIN,x)).path=='/ubmsys_report_oil_expense/custom_form'),None)
+        matches=list({origin_url(x) for x in matches if urlsplit(urljoin(ORIGIN,x)).path=='/ubmsys_report_oil_expense/custom_form'})
+        url=matches[0] if len(matches)==1 else None
         if not url:raise ValueError('本月沒有本人油料資料，或匯出入口不可用')
-        navigate(page,url);url=find_link(page,lambda u:u.path=='/ubmsys_report_oil_expense/custom_form/export')
+        query=parse_qs(urlsplit(url).query,keep_blank_values=True)
+        if len(set(matches))!=1 or not query.get('user_id') or not query['user_id'][0]:raise ValueError('無法確認本人油料報表身分')
+        navigate(page,url)
+        # The company renders its export action in script/button markup, not
+        # consistently as an anchor. Preserve the verified personal form query.
+        if '/ubmsys_report_oil_expense/custom_form/export?' not in page.content():raise ValueError('本人油料報表尚未提供匯出入口')
+        url=origin_url('/ubmsys_report_oil_expense/custom_form/export?'+urlencode(query,doseq=True))
     else:raise ValueError('未知資料類型')
     download(page,url,dest)
 KINDS=[('catalogue','排班選單','json'),('customers','客戶與座標','xlsx'),('visits','年度拜訪次數','xlsx'),('work','近兩月工作','xlsx'),('fuel','油料里程','xlsx')]

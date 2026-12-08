@@ -84,7 +84,7 @@ class CloudBridge:
         return self.request('/rest/v1/rpc/planner_desktop189', {'action': action, 'payload': {'device': self.device, **payload}}, self.token())
 
     def pair(self, session):
-        if not isinstance(session, dict) or any(not isinstance(session.get(k), str) or not 20 < len(session[k]) < 20000 for k in ('access_token', 'refresh_token')):
+        if not isinstance(session, dict) or any(not isinstance(session.get(k), str) or not 1 <= len(session[k]) < 20000 or any(c in session[k] for c in '\r\n') for k in ('access_token', 'refresh_token')):
             raise ValueError('網站登入資料不完整')
         candidate = {key: session[key] for key in ('access_token', 'refresh_token', 'expires_at')}
         with self.lock:

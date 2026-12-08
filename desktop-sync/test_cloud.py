@@ -36,6 +36,17 @@ class CloudTests(unittest.TestCase):
         self.assertEqual(bridge.session['refresh_token'], 'new-refresh')
         bridge.persist.assert_called_once()
 
+    def test_short_opaque_refresh_token_is_verified_by_server(self):
+        bridge = object.__new__(cloud_bridge.CloudBridge)
+        bridge.lock = threading.RLock()
+        bridge.session = None
+        bridge.rpc = Mock(return_value={'enabled': False})
+        bridge.persist = Mock()
+        bridge.status = {}
+        bridge.pair({'access_token': 'x'*100, 'refresh_token': 'short-token1', 'expires_at': 9999999999})
+        bridge.rpc.assert_called_once_with('heartbeat')
+        bridge.persist.assert_called_once()
+
     def test_cloud_success_requires_matching_database_receipt(self):
         for saved_receipt, should_succeed in [({'wrong': True}, False), ({'visits': {'sourceAt': 'test'}}, True)]:
             with self.subTest(success=should_succeed), tempfile.TemporaryDirectory() as folder:

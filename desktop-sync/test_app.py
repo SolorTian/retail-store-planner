@@ -1,4 +1,5 @@
 import unittest,importlib.util,io,zipfile,tempfile
+from unittest.mock import patch
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('syncapp',Path(__file__).with_name('app.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class Checks(unittest.TestCase):
@@ -33,4 +34,20 @@ class Checks(unittest.TestCase):
    def filter(self,**kw):return self
    def all_text_contents(self):self.url='https://ttl.unidyna.com/ubmsys/system';return ['您好 田琰澤-1111247']
   self.assertTrue(m.normal_identity(P(),'1111247'))
+ def test_fuel_export_button_preserves_personal_query(self):
+  class Cell:
+   first=None
+   def __init__(self):self.first=self
+   def count(self):return 1
+   def inner_text(self):return '田琰澤-1111247'
+   def evaluate_all(self,*args):return ['/ubmsys_report_oil_expense/custom_form?user_id=17&task_str_date=2026-11','/unrelated']
+  class Row:
+   def locator(self,*args):return Cell()
+  class Page:
+   def locator(self,*args):return self
+   def all(self):return [Row()]
+   def content(self):return '<button onclick="go(\'/ubmsys_report_oil_expense/custom_form/export?user_id=17\')">下載</button>'
+  with patch.object(m,'navigate'),patch.object(m,'download') as download:
+   m.export_one(Page(),{'account':'1111247@ttl.com'},'2026-11','fuel',Path('unused.xlsx'))
+   self.assertIn('user_id=17&task_str_date=2026-11',download.call_args.args[1])
 if __name__=='__main__':unittest.main()

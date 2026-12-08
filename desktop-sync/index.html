@@ -8,21 +8,24 @@ $('allSync').textContent='只下載到本機';
 document.querySelector('details p').innerHTML='1．先在巡店地圖的「資料與設定 → 同步電腦」連接此電腦。<br>2．按「逐一登入全員」，在每位訪員的獨立 Chrome 完成第一次登入。<br>3．網站啟用電腦同步後，手機按更新即可派工；下方會顯示目前處理的訪員與實際結果。';
 document.querySelector('details p:nth-of-type(2)').textContent='登入到期或出現網站驗證時，請在 Chrome 完成。網站派來的工作會下載、驗證並回存，核對成功才顯示完成；「只下載到本機」按鈕仍可手動取得原始檔。電腦離線時工作會等待，不會冒稱成功。';
 document.querySelector('footer').firstChild.textContent='僅本機控制台 · 網站工作會回存原 Supabase · 不讀取一般 Chrome Cookie';
-const pairNonce=new URLSearchParams(location.hash.slice(1)).get('pair');
+const pairNonce=new URLSearchParams(location.hash.slice(1)).get('pair');let pairingStatus='';
 if(pairNonce&&/^[a-f0-9]{32}$/.test(pairNonce)&&window.opener){
  const source=window.opener;const siteOrigin='https://solortian.github.io';let used=false;
+ pairingStatus='等候網站確認連接…';
  window.addEventListener('message',async event=>{
   if(used||event.source!==source||event.origin!==siteOrigin||event.data?.kind!=='planner-desktop-session'||event.data.nonce!==pairNonce)return;
   used=true;
-  try{const response=await fetch('/api/cloud/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:event.data.session})});if(!response.ok)throw Error();source.postMessage({kind:'planner-desktop-paired',nonce:pairNonce},siteOrigin);location.hash='';await refresh();}
-  catch{cloudText.textContent='連接未完成，請確認網站管理者登入與後台佇列已啟用';used=false;}
+  try{const response=await fetch('/api/cloud/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session:event.data.session})});if(!response.ok)throw Error();source.postMessage({kind:'planner-desktop-paired',nonce:pairNonce},siteOrigin);location.hash='';pairingStatus='';clearInterval(pairTimer);await refresh();}
+  catch{pairingStatus='連接未完成，請確認網站管理者登入與後台佇列已啟用';used=false;}
  });
- source.postMessage({kind:'planner-desktop-ready',nonce:pairNonce},siteOrigin);
+ const ready=()=>source.postMessage({kind:'planner-desktop-ready',nonce:pairNonce},siteOrigin);
+ const pairTimer=setInterval(()=>{if(!used)ready();},1000);setTimeout(()=>clearInterval(pairTimer),120000);ready();
+}else if(pairNonce){pairingStatus='連接視窗沒有保留網站來源，請從網站重新按「連接這台電腦」。';
 }
 async function post(path,data){$('toast').textContent='';try{let r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),j=await r.json();if(!r.ok)throw Error(j.error||'操作未完成');await refresh();}catch(e){$('toast').textContent=e.message;}}
 async function start(mode,account){await post('/api/start',{mode,account,period:$('period').value});}
 function draw(){let accounts=state.accounts||[];busy=state.busy;$('selected').textContent=accounts.filter(a=>a.enabled).length;$('completed').textContent=accounts.filter(a=>a.status==='已完成').length;$('failed').textContent=accounts.filter(a=>['同步失敗','部分完成','需要登入','啟動失敗'].includes(a.status)).length;$('working').textContent=busy?(state.waiting?'等候登入':'處理中'):'待命';$('message').innerHTML=(busy?'<span class="spinner"></span>':'')+esc(state.message);$('allSync').disabled=$('allLogin').disabled=$('add').disabled=busy;$('stop').disabled=!busy;$('zip').disabled=busy||!accounts.some(a=>a.files.some(f=>f.ok));$('cards').innerHTML=accounts.map(a=>`<article class="card ${state.running===a.account?'running':''}"><header><h2>${esc(a.name)}</h2><label style="font-size:13px"><input type="checkbox" data-enable="${esc(a.account)}" ${a.enabled?'checked':''} ${busy?'disabled':''}>納入全員同步</label></header><div class="sub">${esc(a.account)}</div><span class="status">${esc(a.status)}</span><p>${esc(a.detail||'第一次使用請先登入。')}</p>${state.running===a.account?`<progress value="${a.step}" max="${a.total}"></progress>`:''}<ul class="files">${a.files.map(f=>`<li class="${f.ok?'ok':'error'}">${f.ok?'✓':'!'} ${esc(f.label)}${f.ok?' 已下載':'：'+esc(f.error)}</li>`).join('')}</ul><div class="sub">最近完整成功：${esc(a.lastSuccess?new Date(a.lastSuccess).toLocaleString():'尚無')}</div><div class="actions"><button data-login="${esc(a.account)}" ${busy?'disabled':''}>登入／確認帳號</button><button data-sync="${esc(a.account)}" ${busy?'disabled':''}>單獨同步</button><button data-probe="${esc(a.account)}" ${busy?'disabled':''}>測試拜訪匯出</button></div></article>`).join('');}
-async function refresh(){try{const r=await fetch('/api/state');if(!r.ok)throw Error();state=await r.json();draw();cloudText.textContent=(state.cloud?.connected?'已連接網站 · '+(state.cloud.enabled?'自動接收工作':'等待管理者啟用')+' · ':'')+(state.cloud?.message||'等待網站連接');}catch{$('message').textContent='無法連接本機工具，請確認啟動視窗仍開啟。';}}
+async function refresh(){try{const r=await fetch('/api/state');if(!r.ok)throw Error();state=await r.json();draw();cloudText.textContent=pairingStatus||(state.cloud?.connected?'已連接網站 · '+(state.cloud.enabled?'自動接收工作':'等待管理者啟用')+' · ':'')+(state.cloud?.message||'等待網站連接');}catch{$('message').textContent='無法連接本機工具，請確認啟動視窗仍開啟。';}}
 $('allLogin').onclick=()=>start('login');$('allSync').onclick=()=>start('sync');$('stop').onclick=()=>post('/api/stop',{});$('zip').onclick=()=>{const a=document.createElement('a');a.href='/download.zip';a.download='全員同步資料.zip';a.click();};$('add').onclick=()=>post('/api/account',{name:$('name').value,account:$('account').value.trim()});$('cards').onclick=e=>{if(e.target.dataset.login)start('login',e.target.dataset.login);if(e.target.dataset.sync)start('sync',e.target.dataset.sync);};$('cards').onchange=e=>{if(e.target.dataset.enable)post('/api/account',{account:e.target.dataset.enable,enabled:e.target.checked});};refresh();setInterval(refresh,2000);
 $('cards').addEventListener('click',e=>{if(e.target.dataset.probe)start('probe',e.target.dataset.probe);});
 </script></html>

@@ -34,7 +34,7 @@ async function refreshDesktop189(force=false){
  const uid=cloudUser.uid;if(desktop189.uid!==uid)desktop189={state:null,busy:false,next:0,uid};
  if(desktop189.busy)return desktop189.state;desktop189.busy=true;
  try{const state=await desktopRpc189('status');if(cloudUser?.uid!==uid)return null;desktop189.state=state;desktop189.error='';desktop189.next=Date.now()+15000;return state;}
- catch{desktop189.error='電腦同步後台尚未套用或連線未完成';desktop189.next=Date.now()+30000;return desktop189.state;}
+ catch(e){desktop189.error='電腦同步尚未確認：'+(e.message||'請檢查連線');desktop189.next=Date.now()+30000;return desktop189.state;}
  finally{desktop189.busy=false;drawDesktop189();}
 }
 document.getElementById('desktopDetails189').onclick=async()=>{openModal('desktopModal189');await refreshDesktop189(true);drawDesktop189();};
@@ -42,7 +42,7 @@ document.getElementById('desktopEnable189').onclick=async()=>{if(!isPlannerAdmin
 document.getElementById('desktopPair189').onclick=()=>{
  if(!isPlannerAdmin()||!plannerAccessReady())return;
  const nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
- const popup=window.open('http://127.0.0.1:8767/#pair='+nonce,'plannerDesktop189','width=1000,height=780');
+ const popup=window.open('http://127.0.0.1:8767/#pair='+nonce,'plannerDesktop189_'+nonce,'width=1000,height=780');
  if(!popup){toast('請允許開啟同步工具視窗');return;}
  const uid=cloudUser.uid;const receive=async event=>{
   if(event.source!==popup||event.origin!=='http://127.0.0.1:8767'||event.data?.nonce!==nonce)return;

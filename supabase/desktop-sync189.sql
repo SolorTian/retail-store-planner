@@ -20,17 +20,17 @@ revoke all on planner_private.desktop_control189,planner_private.desktop_jobs189
 create or replace function public.planner_desktop189(action text,payload jsonb default '{}'::jsonb)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare ctl planner_private.desktop_control189%rowtype;j planner_private.desktop_jobs189%rowtype;
- d date:=timezone('Asia/Taipei',now())::date;slot integer;per text;target uuid;request_key text;
- device uuid;lease uuid;job_id uuid;binding record;receipt jsonb;docs jsonb;item jsonb;created integer:=0;
+ d date:=timezone('Asia/Taipei',now())::date;slot integer;per text;target uuid;v_request_key text;
+ device uuid;lease uuid;job_id uuid;binding record;v_receipt jsonb;docs jsonb;item jsonb;created integer:=0;
 begin
  if not coalesce(planner_private.active_user(),false) then raise exception 'Active member required' using errcode='42501';end if;
  select * into ctl from planner_private.desktop_control189 where singleton;
  if action='status' then
   return jsonb_build_object('enabled',ctl.enabled,'online',coalesce(ctl.last_seen>now()-interval '90 seconds',false),'lastSeen',ctl.last_seen,
    'jobs',coalesce((select jsonb_agg(to_jsonb(x)) from (
-    select id,owner_id as owner,account,period,status,progress,requested_at as "requestedAt",finished_at as "finishedAt",error,receipt
-    from planner_private.desktop_jobs189 where (planner_private.is_admin() or owner_id=auth.uid())
-    order by requested_at desc limit 60) x),'[]'::jsonb));
+    select q.id,q.owner_id as owner,q.account,q.period,q.status,q.progress,q.requested_at as "requestedAt",q.finished_at as "finishedAt",q.error,q.receipt
+    from planner_private.desktop_jobs189 q where (planner_private.is_admin() or q.owner_id=auth.uid())
+    order by q.requested_at desc limit 60) x),'[]'::jsonb));
  end if;
  if action='enable' then
   if not coalesce(planner_private.is_admin(),false) then raise exception 'Administrator required' using errcode='42501';end if;
@@ -43,18 +43,18 @@ begin
   if action='daily' then
    slot:=planner_private.daily_window79(now());
    if slot=0 then return jsonb_build_object('created',0);end if;
-   per:=to_char(d,'YYYY-MM');request_key:='daily:'||d::text||':'||slot::text;
+   per:=to_char(d,'YYYY-MM');v_request_key:='daily:'||d::text||':'||slot::text;
   else
    per:=coalesce(payload->>'period',to_char(d,'YYYY-MM'));
    if per !~ '^20[0-9]{2}-(0[1-9]|1[0-2])$' or per>to_char(d,'YYYY-MM') then raise exception 'Invalid month';end if;
-   request_key:='manual:'||(payload->>'requestId')::uuid::text;
-   if request_key is null then raise exception 'Request ID required';end if;
+   v_request_key:='manual:'||(payload->>'requestId')::uuid::text;
+   if v_request_key is null then raise exception 'Request ID required';end if;
    target:=coalesce((payload->>'owner')::uuid,auth.uid());
    if (target<>auth.uid() or coalesce((payload->>'all')::boolean,false)) and not coalesce(planner_private.is_admin(),false) then raise exception 'Owner mismatch' using errcode='42501';end if;
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('desktop189:'||request_key,0));
+  perform pg_advisory_xact_lock(hashtextextended('desktop189:'||v_request_key,0));
   insert into planner_private.desktop_jobs189(owner_id,account,fingerprint,period,request_key,requested_by)
-   select c.owner_id,c.account_label,md5(c.envelope),per,request_key,auth.uid()
+   select c.owner_id,c.account_label,md5(c.envelope),per,v_request_key,auth.uid()
    from public.planner_credentials c join public.planner_members m on m.id=c.owner_id
    join auth.users u on u.id=m.id
    where m.active and c.data->>'verified'='true' and u.email_confirmed_at is not null
@@ -62,7 +62,7 @@ begin
     and (action='daily' or coalesce((payload->>'all')::boolean,false) or c.owner_id=target)
    on conflict on constraint desktop_jobs189_owner_id_request_key_key do nothing;
   get diagnostics created=row_count;
-  return jsonb_build_object('created',created,'jobs',coalesce((select jsonb_agg(jsonb_build_object('id',id,'owner',owner_id,'account',account,'period',period,'status',status)) from planner_private.desktop_jobs189 where planner_private.desktop_jobs189.request_key=planner_desktop189.request_key and (action='daily' or planner_private.is_admin() or owner_id=auth.uid())),'[]'::jsonb));
+  return jsonb_build_object('created',created,'jobs',coalesce((select jsonb_agg(jsonb_build_object('id',id,'owner',owner_id,'account',account,'period',period,'status',status)) from planner_private.desktop_jobs189 where request_key=v_request_key and (action='daily' or planner_private.is_admin() or owner_id=auth.uid())),'[]'::jsonb));
  end if;
  if not coalesce(planner_private.is_admin(),false) then raise exception 'Administrator required' using errcode='42501';end if;
  device:=(payload->>'device')::uuid;
@@ -78,7 +78,7 @@ begin
   update planner_private.desktop_jobs189 set status='failed',error='同步電腦中斷，請重新建立更新工作',finished_at=now()
    where status='running' and lease_until<=now() and attempts>=3;
   select * into j from planner_private.desktop_jobs189
-   where attempts<3 and (status='queued' or (status='running' and lease_until<=now())) order by requested_at,id for update skip locked limit 1;
+   where attempts<3 and (status='queued' or (status='running' and lease_until<=now())) order by (request_key like 'manual:%') desc,requested_at,id for update skip locked limit 1;
   if not found then return jsonb_build_object('job',null);end if;
   select c.account_label,md5(c.envelope) fingerprint into binding from public.planner_credentials c join public.planner_members m on m.id=c.owner_id where c.owner_id=j.owner_id and m.active and c.data->>'verified'='true';
   if not found or binding.fingerprint is distinct from j.fingerprint or binding.account_label is distinct from j.account then
@@ -111,10 +111,10 @@ begin
    (x->>'bucket'='settings' and x->>'id' like 'fuel_%' and x#>>'{data,account}' is distinct from j.account) or
    (x->>'bucket'='work' and x#>>'{data,staff}' is distinct from split_part(j.account,'@',1))) then raise exception 'Snapshot owner or period mismatch';end if;
   perform planner_private.apply_daily_snapshot(j.owner_id,docs);
-  select data into receipt from public.planner_documents where owner_id=j.owner_id and bucket='settings' and document_id='syncReceipt';
-  if receipt is null then raise exception 'Cloud receipt unavailable';end if;
-  update planner_private.desktop_jobs189 set status='done',progress='已回存並核對雲端資料',finished_at=now(),receipt=planner_desktop189.receipt where id=j.id;
-  return jsonb_build_object('saved',true,'id',j.id,'receipt',receipt);
+  select data into v_receipt from public.planner_documents where owner_id=j.owner_id and bucket='settings' and document_id='syncReceipt';
+  if v_receipt is null then raise exception 'Cloud receipt unavailable';end if;
+  update planner_private.desktop_jobs189 set status='done',progress='已回存並核對雲端資料',finished_at=now(),receipt=v_receipt where id=j.id;
+  return jsonb_build_object('saved',true,'id',j.id,'receipt',v_receipt);
  end if;
  raise exception 'Unsupported desktop action';
 end;$$;
