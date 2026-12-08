@@ -4,6 +4,8 @@
 let state={},busy=false;const $=id=>document.getElementById(id);$('period').value=new Date().toLocaleDateString('sv-SE').slice(0,7);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cloudPanel=document.createElement('section');cloudPanel.className='bar';cloudPanel.style.marginBottom='16px';const cloudHeading=document.createElement('h2');cloudHeading.textContent='網站自動同步';cloudHeading.style.fontSize='19px';const cloudText=document.createElement('p');cloudText.id='cloudStatus';cloudText.textContent='等待網站連接此電腦';cloudPanel.append(cloudHeading,cloudText);document.querySelector('main').prepend(cloudPanel);
 document.querySelector('header p').textContent='保持工具開啟，網站派來的工作會在這台電腦依序執行。';
+const passwordPanel=document.createElement('section');passwordPanel.className='bar';passwordPanel.style.marginBottom='16px';passwordPanel.innerHTML='<label>本次全員登入密碼<input id="loginPassword" type="password" autocomplete="off" maxlength="256"></label><button id="useLoginPassword">套用至已勾選訪員</button><small>僅在工具記憶體保留最多四小時，每帳號使用一次；關閉工具即清除。不同密碼的帳號仍可在 Chrome 個別登入。</small>';cloudPanel.after(passwordPanel);
+$('useLoginPassword').onclick=async()=>{const input=$('loginPassword');const password=input.value;input.value='';await post('/api/login-password',{accounts:(state.accounts||[]).filter(a=>a.enabled).map(a=>a.account),password});};
 $('allSync').textContent='只下載到本機';
 document.querySelector('details p').innerHTML='1．先在巡店地圖的「資料與設定 → 同步電腦」連接此電腦。<br>2．按「逐一登入全員」，在每位訪員的獨立 Chrome 完成第一次登入。<br>3．網站啟用電腦同步後，手機按更新即可派工；下方會顯示目前處理的訪員與實際結果。';
 document.querySelector('details p:nth-of-type(2)').textContent='登入到期或出現網站驗證時，請在 Chrome 完成。網站派來的工作會下載、驗證並回存，核對成功才顯示完成；「只下載到本機」按鈕仍可手動取得原始檔。電腦離線時工作會等待，不會冒稱成功。';

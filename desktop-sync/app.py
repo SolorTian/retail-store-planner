@@ -14,7 +14,26 @@ PRESETS=[('田琰澤','1111247'),('王信文','1071053'),('朱柏穎','1151035')
 LOCK=threading.RLock(); JOBS=queue.Queue(); STOP=threading.Event()
 STATE={'busy':False,'message':'先登入各訪員，再同步全部。','accounts':[],'waiting':False,'running':None,'lastBatch':None}
 CLOUD=None
+LOGIN_PASSWORDS={}
 CONFIG=DATA/'accounts.json'
+
+def set_login_password(accounts,password):
+    if not isinstance(password,str) or not 1<=len(password)<=256 or any(c in password for c in '\r\n'):raise ValueError('密碼格式不符')
+    allowed={a['account'] for a in STATE['accounts']}
+    if not isinstance(accounts,list) or not accounts or any(not isinstance(x,str) or x not in allowed for x in accounts):raise ValueError('請選擇已建立的訪員')
+    with LOCK:
+        for account in accounts:LOGIN_PASSWORDS[account]=(password,time.monotonic()+4*3600)
+
+def password_login(page,a):
+    with LOCK:entry=LOGIN_PASSWORDS.pop(a['account'],None)
+    if not entry or entry[1]<=time.monotonic():return False
+    current=urlsplit(page.url)
+    if current.scheme!='https' or current.netloc!='ttl.unidyna.com' or current.path!='/ubmsys/login':return False
+    # One normal form submission per supplied account. Nothing is written to disk.
+    page.locator('#user_account').fill(a['account'])
+    page.locator('#user_pwd').fill(entry[0])
+    page.locator('a').filter(has_text=re.compile(r'^\s*登入\s*$')).click()
+    return True
 def save():
     with LOCK:
         CONFIG.write_text(json.dumps([{k:a[k] for k in ('name','account','enabled')} for a in STATE['accounts']],ensure_ascii=False),encoding='utf-8')
@@ -61,6 +80,7 @@ def login(page,a):
     if '/login' not in page.url:
         try:navigate(page,'/ubmsys/login')
         except Exception:pass
+    password_login(page,a)
     deadline=time.monotonic()+600
     while time.monotonic()<deadline and not STOP.is_set():
         if page.is_closed():break
@@ -233,6 +253,8 @@ class Handler(BaseHTTPRequestHandler):
                     if CLOUD is None:raise ValueError('雲端連線未啟動')
                     CLOUD.pair(req.get('session'));return self.send(200,{'ok':True})
                 if self.path=='/api/stop':STOP.set();return self.send(200,{'ok':True})
+                if self.path=='/api/login-password':
+                    set_login_password(req.get('accounts'),req.get('password'));return self.send(200,{'ok':True})
                 if STATE['busy'] or not JOBS.empty():raise ValueError('已有工作執行中，請等待完成')
                 if self.path=='/api/account':
                     aid=account_id(req['account']);existing=next((a for a in STATE['accounts'] if a['account']==req['account']),None)
