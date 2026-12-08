@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives import serialization, hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from test_ttl_export import download_report
-from sync_ttl_visits import parse_items
+from sync_ttl_visits import company_access_status, parse_items
 from sync_ttl_customers import download_customers, parse_customers
 from sync_ttl_work import download_work, parse_work, work_range
 from sync_ttl_fuel import download_fuel, parse_fuel
@@ -170,6 +170,9 @@ def export_stage(stage, operation):
         return operation()
     except Exception as error:
         # Never include exception messages, requests, credentials or report data.
+        access_status = company_access_status(error)
+        if access_status is not None:
+            raise ExportStageFailure(stage, 'company_http_' + str(access_status)) from None
         kind = type(error).__name__
         if kind not in ('ValueError','TypeError','KeyError','RuntimeError','HTTPError','URLError','TimeoutError'):
             kind = 'ExportError'
