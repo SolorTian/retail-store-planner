@@ -22,6 +22,12 @@ from sync_ttl_offsets import download_offsets, parse_offsets
 REPO = 'SolorTian/retail-store-planner'
 RESULT_BRANCH = 'visit-sync-results'
 
+class SupplementalExportError(ValueError):
+    def __init__(self, dataset, cause):
+        self.dataset = dataset
+        self.cause = cause
+        super().__init__('Supplemental export failed')
+
 
 def parse_items(data):
     workbook = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
@@ -56,6 +62,9 @@ def parse_items(data):
             item['visits'] = [int(row[i] or 0) for i in actual]
             if any(v < 0 or v > 100000 for v in item['visits']):
                 raise ValueError('Invalid visit count')
+            previous = by_code.get(item['code'])
+            if previous is not None and previous != item:
+                raise ValueError('Conflicting duplicate customer code')
             by_code[item['code']] = item
         if not by_code:
             raise ValueError('Empty report')
@@ -248,7 +257,8 @@ def main():
                 else:
                     work[name] = parsed
             except Exception as extra_error:
-                work[name + 'Error'] = safe_sync_failure(extra_error)['message']
+                # Do not publish a successful snapshot with missing required sections.
+                raise SupplementalExportError(name, extra_error) from None
     result = encrypt_result(
         items, year, request_id, public, os.environ['GITHUB_RUN_ID'], dataset, customers, account, work, month
     )
@@ -260,14 +270,30 @@ def main():
 
 
 def safe_sync_failure(exc):
+    if isinstance(exc, SupplementalExportError):
+        failure = safe_sync_failure(exc.cause)
+        section = {'fuel': '油料', 'offsets': '定位偏移'}.get(exc.dataset, '附屬')
+        return {**failure, 'code': 'work_incomplete',
+                'message': '工作資料更新未完成：' + section + '資料失敗；' + failure['message']}
     if isinstance(exc, CompanyStageError):
-        labels = {'login_open': '開啟業務王登入頁', 'login_submit': '送出業務王登入', 'report_open': '開啟公司報表', 'export_download': '下載公司報表'}
+        labels = {'login_open': '開啟業務王登入頁', 'company_context': '確認公司登入環境', 'login_submit': '送出業務王登入', 'report_open': '開啟公司報表', 'export_download': '下載公司報表'}
         stage = exc.stage if exc.stage in labels else 'report_open'
         status = exc.http_status
         suffix = f'（HTTP {status}）' if status else '（連線中斷）'
         return {'code': 'company_request', 'stage': stage, 'httpStatus': status,
                 'message': labels[stage] + '未完成' + suffix + '；原資料保留，尚未更新成功'}
     messages = {
+        'stage:destination_mismatch': ('company_destination', '報表連結目的地不符，已停止更新，原資料保留'),
+        'stage:unexpected_redirect': ('company_redirect', '公司網站重新導向目的地不符，已停止更新，原資料保留'),
+        'stage:company_context_invalid': ('company_context', '無法確認公司登入環境，未送出帳號密碼'),
+        'stage:login_rejected': ('company_login', '業務王未接受登入，原資料保留'),
+        'stage:report_page_redirected_to_login': ('company_login', '報表頁面返回登入畫面，尚未取得報表'),
+        'stage:export_link_not_found': ('company_export', '找不到拜訪報表匯出連結，原資料保留'),
+        'stage:not_xlsx_workbook': ('company_format', '公司未傳回有效的拜訪 Excel，原資料保留'),
+        'stage:report_column_mismatch': ('company_columns', '公司報表欄位不符，原資料保留'),
+        'stage:report_missing_visit_columns': ('company_columns', '公司報表缺少月份訪次欄位，原資料保留'),
+        'stage:invalid_visit_count': ('company_format', '公司報表訪次無效，原資料保留'),
+        'stage:report_zero_valid_stores': ('company_empty', '公司傳回空白拜訪報表，原資料保留'),
         'Company response interrupted': ('company_connection', '公司回應中斷，唯讀下載重試後仍未完成，請稍後重試'),
         'Company login response interrupted': ('company_login_connection', '業務王登入連線中斷，請稍後重試'),
         'Company temporarily unavailable': ('company_unavailable', '公司服務暫時無法回應，請稍後重試'),
@@ -309,11 +335,9 @@ def safe_sync_failure(exc):
 
 
 def safe_reason_tag(exc):
-    if isinstance(exc, CompanyStageError):
-        return exc.stage + '_HTTP_' + str(exc.http_status or 'none')
-    raw = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
-    cleaned = re.sub(r'[^A-Za-z0-9_ ]+', '', raw).strip().replace(' ', '_')
-    return cleaned[:48] or type(exc).__name__
+    failure = safe_sync_failure(exc)
+    # Never log arbitrary exception text, even after removing punctuation.
+    return failure['code'] + ('_HTTP_' + str(failure['httpStatus']) if failure.get('httpStatus') else '')
 
 
 if __name__ == '__main__':

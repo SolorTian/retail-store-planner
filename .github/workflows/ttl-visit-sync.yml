@@ -51,6 +51,8 @@ jobs:
           python-version: '3.12'
       - name: Install report and encryption dependencies
         run: python -m pip install openpyxl==3.1.5 cryptography==46.0.3
+      - name: Verify sync regression tests
+        run: python -m unittest discover -s scripts -p 'test_sync_*.py'
       - name: Export and encrypt visits for requesting browser
         env:
           TTL_CREDENTIAL_PRIVATE_KEY: ${{ secrets.TTL_CREDENTIAL_PRIVATE_KEY }}

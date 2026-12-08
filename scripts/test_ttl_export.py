@@ -3,6 +3,7 @@ import argparse
 import http.client
 import http.cookiejar
 import io
+import json
 import os
 import re
 import socket
@@ -13,6 +14,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 from html import unescape
+from html.parser import HTMLParser
 from zoneinfo import ZoneInfo
 
 import openpyxl
@@ -25,17 +27,36 @@ class CompanyStageError(ValueError):
         self.http_status = status
         super().__init__('Company request failed')
 
+class LoginFields(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.fields = {}
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if tag == 'input' and fields.get('name') in ('ci_csrf_token', 'com_name'):
+            self.fields[fields['name']] = fields.get('value', '')
+
+def company_destination(url):
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme == 'https' and parts.netloc == 'ttl.unidyna.com'
+
+class CompanyRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not company_destination(urllib.parse.urljoin(req.full_url, newurl)):
+            raise ValueError('stage:unexpected_redirect')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
 
 def company_session(account, password):
     session = urllib.request.build_opener(
-        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), CompanyRedirect()
     )
 
     def request(path, data=None):
         target = urllib.parse.urljoin(BASE, path)
         route = urllib.parse.urlsplit(target).path
-        stage = ('login_submit' if data is not None else 'login_open') if route == '/ubmsys/login' else ('export_download' if '/lists/channel_store/' in route else 'report_open')
-        if urllib.parse.urlsplit(target).netloc != urllib.parse.urlsplit(BASE).netloc:
+        stage = ('login_submit' if data is not None else 'login_open') if route == '/ubmsys/login' else ('company_context' if route == '/ubmsys_ajax/chkCompany' else ('export_download' if '/lists/channel_store/' in route else 'report_open'))
+        if not company_destination(target):
             raise ValueError('stage:destination_mismatch')
         req = urllib.request.Request(
             target,
@@ -50,7 +71,7 @@ def company_session(account, password):
         for attempt in range(attempts):
             try:
                 with session.open(req, timeout=60) as response:
-                    if urllib.parse.urlsplit(response.url).netloc != 'ttl.unidyna.com':
+                    if not company_destination(response.url):
                         raise ValueError('stage:unexpected_redirect')
                     return response.url, response.read()
             except urllib.error.HTTPError as exc:
@@ -71,24 +92,28 @@ def company_session(account, password):
             time.sleep(attempt + 1)
 
     _, login_body = request('/ubmsys/login')
-    login_html = login_body.decode('utf-8', errors='replace')
-    csrf_match = re.search(
-        r'name=["\']ci_csrf_token["\'][^>]*value=["\']([^"\']*)["\']',
-        login_html,
-    )
-    csrf_token = unescape(csrf_match.group(1)) if csrf_match else ''
+    fields = LoginFields()
+    fields.feed(login_body.decode('utf-8', errors='replace'))
+    _, context_body = request('/ubmsys_ajax/chkCompany', {'com_ename': 'ttl'})
+    try:
+        context = json.loads(context_body)
+        company = context['data']['com_ename']
+        if context.get('success') is not True or not isinstance(company, str) or not 1 <= len(company) <= 200 or any(c in company for c in '\r\n'):
+            raise ValueError()
+    except (ValueError, TypeError, KeyError):
+        raise ValueError('stage:company_context_invalid') from None
 
     _, post_body = request(
         '/ubmsys/login',
         {
-            'com_name': 'ttl',
+            'com_name': company,
             'user_account': account,
             'user_pwd': password,
-            'ci_csrf_token': csrf_token,
+            'ci_csrf_token': fields.fields.get('ci_csrf_token', ''),
         },
     )
     post_html = post_body.decode('utf-8', errors='replace')
-    if 'id="user_pwd"' in post_html:
+    if re.search(r'(?:id|name)\s*=\s*["\']user_pwd["\']', post_html):
         raise ValueError('stage:login_rejected')
     return request
 
@@ -97,7 +122,7 @@ def download_report(account, password, year):
     request = company_session(account, password)
     url, body = request('/ubmsys_report_location/lists?str_date=' + str(year))
     page = body.decode('utf-8', errors='replace')
-    if '/login' in url or 'id="user_pwd"' in page:
+    if '/login' in url or re.search(r'(?:id|name)\s*=\s*["\']user_pwd["\']', page):
         raise ValueError('stage:report_page_redirected_to_login')
     links = re.findall(r'href=["\']([^"\']+)["\']', page)
     path = next((unescape(x) for x in links if '/lists/channel_store/1?' in x), None)
