@@ -19,6 +19,12 @@ import openpyxl
 
 BASE = 'https://ttl.unidyna.com'
 
+class CompanyStageError(ValueError):
+    def __init__(self, stage, status=None):
+        self.stage = stage
+        self.http_status = status
+        super().__init__('Company request failed')
+
 
 def company_session(account, password):
     session = urllib.request.build_opener(
@@ -27,6 +33,8 @@ def company_session(account, password):
 
     def request(path, data=None):
         target = urllib.parse.urljoin(BASE, path)
+        route = urllib.parse.urlsplit(target).path
+        stage = ('login_submit' if data is not None else 'login_open') if route == '/ubmsys/login' else ('export_download' if '/lists/channel_store/' in route else 'report_open')
         if urllib.parse.urlsplit(target).netloc != urllib.parse.urlsplit(BASE).netloc:
             raise ValueError('stage:destination_mismatch')
         req = urllib.request.Request(
@@ -47,9 +55,9 @@ def company_session(account, password):
                     return response.url, response.read()
             except urllib.error.HTTPError as exc:
                 if exc.code not in (429, 500, 502, 503, 504):
-                    raise ValueError(f'stage:http_{exc.code}') from None
+                    raise CompanyStageError(stage, exc.code) from None
                 if attempt + 1 == attempts:
-                    raise ValueError(f'stage:http_{exc.code}_retry_exhausted') from None
+                    raise CompanyStageError(stage, exc.code) from None
             except (
                 http.client.IncompleteRead,
                 http.client.RemoteDisconnected,
@@ -59,7 +67,7 @@ def company_session(account, password):
                 ConnectionError,
             ):
                 if attempt + 1 == attempts:
-                    raise ValueError('stage:network_interrupted') from None
+                    raise CompanyStageError(stage) from None
             time.sleep(attempt + 1)
 
     _, login_body = request('/ubmsys/login')
@@ -140,4 +148,22 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--year', type=int, default=datetime.now(ZoneInfo('Asia/Taipei')).year)
     args = parser.parse_args()
-    account,
+    account, password = os.environ.get('TTL_ACCOUNT'), os.environ.get('TTL_PASSWORD')
+    if not account or not password:
+        print('Test not started: company test credentials are not configured.', file=sys.stderr)
+        return 1
+    if not 2020 <= args.year <= 2100:
+        raise ValueError('Invalid year')
+    count = validate_report(download_report(account, password, args.year))
+    print(f'PASS: independent login, XLSX export and 12 monthly actual-visit columns verified; {count} valid stores.')
+    return 0
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except CompanyStageError as exc:
+        print(f'Company diagnostic: stage={exc.stage}; HTTP={exc.http_status or "none"}', file=sys.stderr)
+        sys.exit(1)
+    except Exception:
+        print('Test failed: company login/export or workbook validation did not complete.', file=sys.stderr)
+        sys.exit(1)

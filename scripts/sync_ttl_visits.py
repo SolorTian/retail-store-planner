@@ -13,7 +13,7 @@ import openpyxl
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from test_ttl_export import download_report
+from test_ttl_export import download_report, CompanyStageError
 from sync_ttl_customers import download_customers, parse_customers
 from sync_ttl_work import download_work, parse_work, work_range
 from sync_ttl_fuel import download_fuel, parse_fuel
@@ -260,6 +260,13 @@ def main():
 
 
 def safe_sync_failure(exc):
+    if isinstance(exc, CompanyStageError):
+        labels = {'login_open': '開啟業務王登入頁', 'login_submit': '送出業務王登入', 'report_open': '開啟公司報表', 'export_download': '下載公司報表'}
+        stage = exc.stage if exc.stage in labels else 'report_open'
+        status = exc.http_status
+        suffix = f'（HTTP {status}）' if status else '（連線中斷）'
+        return {'code': 'company_request', 'stage': stage, 'httpStatus': status,
+                'message': labels[stage] + '未完成' + suffix + '；原資料保留，尚未更新成功'}
     messages = {
         'Company response interrupted': ('company_connection', '公司回應中斷，唯讀下載重試後仍未完成，請稍後重試'),
         'Company login response interrupted': ('company_login_connection', '業務王登入連線中斷，請稍後重試'),
@@ -302,6 +309,8 @@ def safe_sync_failure(exc):
 
 
 def safe_reason_tag(exc):
+    if isinstance(exc, CompanyStageError):
+        return exc.stage + '_HTTP_' + str(exc.http_status or 'none')
     raw = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
     cleaned = re.sub(r'[^A-Za-z0-9_ ]+', '', raw).strip().replace(' ', '_')
     return cleaned[:48] or type(exc).__name__
