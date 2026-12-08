@@ -1,0 +1,5 @@
+private/
+downloads/
+vendor/
+__pycache__/
+*.log
