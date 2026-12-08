@@ -9,6 +9,8 @@ import io
 import os
 import re
 import sys
+import json
+from html.parser import HTMLParser
 import urllib.parse
 import urllib.request
 from datetime import datetime
@@ -18,8 +20,21 @@ import openpyxl
 
 BASE = 'https://ttl.unidyna.com'
 
+class LoginFields92(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.fields = {}
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == 'input' and a.get('name') in ('ci_csrf_token', 'com_name'):
+            self.fields[a['name']] = a.get('value', '')
+
+def login_fields92(body):
+    parser = LoginFields92(); parser.feed(body.decode('utf-8', 'replace'))
+    return parser.fields
+
 def company_session(account, password):
     session = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    stage = 'login_open'
     def request(path, data=None):
         target = urllib.parse.urljoin(BASE, path)
         if urllib.parse.urlsplit(target).netloc != urllib.parse.urlsplit(BASE).netloc:
@@ -35,6 +50,10 @@ def company_session(account, password):
                         raise ValueError('Unexpected login redirect')
                     return response.url, response.read()
             except urllib.error.HTTPError as exc:
+                # Public logs contain only protocol stage/status; never bodies, paths, cookies or credentials.
+                print('Company connection diagnostic: stage=' + stage + '; HTTP=' + str(exc.code), flush=True)
+                if exc.code == 403:
+                    raise ValueError('Company access denied') from None
                 if exc.code not in (429, 500, 502, 503, 504):
                     raise
                 if attempt + 1 == attempts:
@@ -44,8 +63,21 @@ def company_session(account, password):
                 if attempt + 1 == attempts:
                     raise ValueError('Company response interrupted' if data is None else 'Company login response interrupted') from None
             time.sleep(attempt + 1)
-    request('/ubmsys/login')
-    request('/ubmsys/login', {'com_name': 'ttl', 'user_account': account, 'user_pwd': password, 'ci_csrf_token': ''})
+    _, page = request('/ubmsys/login')
+    fields = login_fields92(page)
+    # Match the company website: chkCompany establishes the company context before credential submission.
+    stage = 'company_context'
+    _, body = request('/ubmsys_ajax/chkCompany', {'com_ename': 'ttl'})
+    try:
+        company = json.loads(body)
+        code = company['data']['com_ename']
+        if company.get('success') is not True or not isinstance(code, str) or not 1 <= len(code) <= 200 or any(c in code for c in '\r\n'):
+            raise ValueError()
+    except (ValueError, KeyError, TypeError):
+        raise ValueError('Company context unavailable') from None
+    stage = 'login_submit'
+    request('/ubmsys/login', {'com_name': code, 'user_account': account, 'user_pwd': password, 'ci_csrf_token': fields.get('ci_csrf_token', '')})
+    stage = 'company_report'
     return request
 
 def download_report(account, password, year):
@@ -117,3 +149,4 @@ if __name__ == '__main__':
         # Never expose HTTP bodies, session identifiers or credentials in public logs.
         print('Test failed: company login/export or workbook validation did not complete.', file=sys.stderr)
         sys.exit(1)
+

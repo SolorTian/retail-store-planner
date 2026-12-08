@@ -160,6 +160,8 @@ def main():
 
 def safe_sync_failure(exc):
     messages = {
+        'Company access denied': ('company_access_denied', '公司網站拒絕背景連線（HTTP 403）；原資料保留，請管理者確認公司網站連線限制'),
+        'Company context unavailable': ('company_context', '公司登入識別資訊尚未取得，請稍後重試'),
         'Company response interrupted': ('company_connection', '公司回應中斷，唯讀下載重試後仍未完成，請稍後重試'),
         'Company login response interrupted': ('company_login_connection', '業務王登入連線中斷，請稍後重試'),
         'Company temporarily unavailable': ('company_unavailable', '公司服務暫時無法回應，請稍後重試'),
