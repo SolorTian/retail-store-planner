@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 import openpyxl
@@ -158,7 +159,25 @@ def main():
     print(f'Encrypted planner update delivered: {len(items)} visit records, {len(customers or [])} customer records, {year}.')
     return 0
 
+def company_access_status(exc):
+    """Return only a known access refusal from the company host, never response details."""
+    if not isinstance(exc, urllib.error.HTTPError) or exc.code not in (401, 403):
+        return None
+    try:
+        target = urllib.parse.urlsplit(exc.url or '')
+        if target.scheme == 'https' and target.hostname == 'ttl.unidyna.com':
+            return exc.code
+    except ValueError:
+        pass
+    return None
+
+
 def safe_sync_failure(exc):
+    status = company_access_status(exc)
+    if status is not None:
+        return {'code': 'company_http_' + str(status),
+                'message': '業務王拒絕此次連線（HTTP ' + str(status) +
+                           '），未更新報表。請聯絡公司系統管理員確認授權。'}
     messages = {
         'Company response interrupted': ('company_connection', '公司回應中斷，唯讀下載重試後仍未完成，請稍後重試'),
         'Company login response interrupted': ('company_login_connection', '業務王登入連線中斷，請稍後重試'),
