@@ -178,16 +178,19 @@ def decrypt_credential():
         )
     except Exception as exc:
         raise ValueError('Invalid credential private key') from exc
-    decode = lambda x: base64.b64decode(x, validate=True)
-    secret = private_key.decrypt(
-        decode(blob['wrappedKey']),
-        padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None),
-    )
-    credential = json.loads(
-        AESGCM(secret)
-        .decrypt(decode(blob['iv']), decode(blob['ciphertext']), ('ttl-credential:' + uid).encode())
-        .decode('utf-8')
-    )
+    try:
+        decode = lambda x: base64.b64decode(x, validate=True)
+        secret = private_key.decrypt(
+            decode(blob['wrappedKey']),
+            padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None),
+        )
+        credential = json.loads(
+            AESGCM(secret)
+            .decrypt(decode(blob['iv']), decode(blob['ciphertext']), ('ttl-credential:' + uid).encode())
+            .decode('utf-8')
+        )
+    except Exception as exc:
+        raise ValueError('Credential decrypt failed') from exc
     if credential.get('version') != 1 or credential.get('uid') != uid:
         raise ValueError('Invalid credential owner')
     account, password = credential['account'], credential['password']
@@ -271,6 +274,12 @@ def safe_sync_failure(exc):
         'Personal mileage row unavailable': ('fuel_personal', '找不到此帳號的個人里程合計，未使用營業所合計'),
         'Personal mileage owner mismatch': ('fuel_owner', '油資總表人員與登入帳號不符'),
         'Empty personal mileage report': ('fuel_empty', '所選月份沒有個人里程紀錄'),
+        'Invalid request ID': ('request_invalid', '同步請求編號無效，請重新發起更新'),
+        'Invalid public key': ('sync_key_invalid', '瀏覽器加密金鑰無效，請重新整理網頁後再試'),
+        'Invalid report year': ('report_year_invalid', '報表年度設定無效，請重新整理網頁後再試'),
+        'Invalid dataset': ('dataset_invalid', '同步資料類型無效，請重新發起更新'),
+        'Invalid month': ('month_invalid', '同步月份設定無效，請重新整理網頁後再試'),
+        'Credential decrypt failed': ('credential_decrypt', '業務王憑證解密失敗，請重新綁定業務王帳號'),
         'Invalid credential owner': ('credential_owner', '業務王帳號綁定不符，請重新設定帳號'),
         'Invalid credential': ('credential_invalid', '業務王登入憑證無效，請重新綁定帳號'),
         'Invalid credential blob JSON': ('credential_blob', '業務王憑證資料格式錯誤，請重新綁定帳號'),
@@ -292,13 +301,19 @@ def safe_sync_failure(exc):
     return {'code': code, 'message': message}
 
 
+def safe_reason_tag(exc):
+    raw = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+    cleaned = re.sub(r'[^A-Za-z0-9_ ]+', '', raw).strip().replace(' ', '_')
+    return cleaned[:48] or type(exc).__name__
+
+
 if __name__ == '__main__':
     try:
         sys.exit(main())
     except Exception as exc:
         failure = safe_sync_failure(exc)
         print('Sync error category: ' + failure['code'], file=sys.stderr)
-        print('Diagnostic detail: ' + type(exc).__name__, file=sys.stderr)
+        print('Diagnostic detail: ' + safe_reason_tag(exc), file=sys.stderr)
         try:
             # The requesting browser alone can decrypt this explanation.
             envelope = encrypt_result(
