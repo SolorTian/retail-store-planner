@@ -112,7 +112,9 @@ const style191=el58('style');style191.textContent=`
 #dashboard58 .person-card58{border:2px solid transparent;min-height:98px}
 #dashboard58 .person-card58.selected58{border-color:var(--green)}
 #dashboard58 .legend58{max-height:44px;overflow:auto;flex:none;min-height:18px}
-@media(max-width:900px){#dashboard58 .manager-body58>.route-card58{height:500px}#dashboard58 .manager-body58>.timeline-card58{height:620px}}
+#dashboard58 .manager-filters58>label{min-width:0}
+#dashboard58 .manager-filters58 input,#dashboard58 .manager-filters58 select{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+@media(max-width:900px){#dashboard58 .manager-filters58{grid-template-columns:repeat(2,minmax(0,1fr))}#dashboard58 .manager-body58>.route-card58{height:500px}#dashboard58 .manager-body58>.timeline-card58{height:620px}}
 @media(max-width:600px){#planning51 .planning-head51>#planningSummary51{flex-basis:100%;min-width:0}
 #planning51 .planning-head51>.route-controls{width:100%}#planning51 .planning-head51>.route-tools190{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
 #planning51 .planning-head51>.route-tools190 button{min-width:0;padding:7px 2px;font-size:11px}
