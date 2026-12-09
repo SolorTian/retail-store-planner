@@ -149,11 +149,24 @@ document.documentElement.classList.add('route-workspace190');
 document.getElementById('planningRoad51').hidden=true;
 mapSlot190.after(document.getElementById('routeHint'));
 document.getElementById('routeHint').classList.remove('route-legacy190');
+const legend190=routePanel190.querySelector('.legend');if(legend190)document.getElementById('routeHint').after(legend190);
 
 function routeCandidates190(rows,{term='',status='missing',channel=''}={},codes=chosen){
  const query=term.trim().toLowerCase();
  return rows.filter(r=>!codes.has(r.code)&&(!channel||String(r.channel||'').trim()===channel)&&(status!=='missing'||visitGap51(r).gap>0)&&(!query||[r.name,r.code,r.channel,r.grade].join(' ').toLowerCase().includes(query)))
   .sort((a,b)=>visitGap51(b).gap-visitGap51(a).gap||a.name.localeCompare(b.name,'zh-TW'));
+}
+function moveRouteCustomer190(row,source){
+ if(!plannerAccessReady()||chosen.has(row.code))return;
+ if(chosen.size>=300){toast('路線最多 300 個地點。');return;}
+ const target=document.getElementById('planningRoute51');
+ if(source&&source.animate&&!matchMedia('(prefers-reduced-motion:reduce)').matches){
+  const from=source.getBoundingClientRect(),to=target.getBoundingClientRect(),ghost=source.cloneNode(true);
+  ghost.classList.add('moving-customer56');ghost.setAttribute('aria-hidden','true');
+  Object.assign(ghost.style,{left:from.left+'px',top:from.top+'px',width:from.width+'px'});document.body.append(ghost);
+  ghost.animate([{transform:'translate(0,0) scale(1)',opacity:.9},{transform:'translate('+(to.left-from.left)+'px,'+(to.top-from.top)+'px) scale(.5)',opacity:0}],{duration:430,easing:'ease-out'}).finished.then(()=>ghost.remove(),()=>ghost.remove());
+ }
+ choose(row.code,true);
 }
 drawPlanningStores51=function(){
  const root=document.getElementById('planningStores51');root.replaceChildren();if(!plannerAccessReady())return;
@@ -170,7 +183,7 @@ drawPlanningStores51=function(){
   const g=visitGap51(r);numbers.textContent=g.required>0?g.period+' 應訪 '+g.required+' ／ 已訪 '+g.actual+' ／ 尚缺 '+g.gap:'無必訪要求 · 已訪 '+g.actual;
   numbers.className=g.gap?'missing51':'';info.append(name,meta,numbers);
   const label=document.createElement('label');label.className='pick-route56';
-  const input=document.createElement('input');input.type='checkbox';input.setAttribute('aria-label','將 '+r.name+' 加入路線');input.onchange=()=>{if(input.checked)choose(r.code,true);};
+  const input=document.createElement('input');input.type='checkbox';input.setAttribute('aria-label','將 '+r.name+' 加入路線');input.onchange=()=>{if(input.checked){moveRouteCustomer190(r,row);input.checked=chosen.has(r.code);}};
   label.append(input,document.createTextNode('加入路線'));row.append(info,label);root.append(row);
  }
  if(!rows.length)root.textContent=inRoute?'符合條件的店家已移至右側路線，或請調整篩選。':'沒有符合條件的店家。';
@@ -210,8 +223,9 @@ const css190=document.createElement('style');css190.textContent=`
 #planning51 #planningMap51{height:340px;min-height:300px;flex:none;margin-top:10px;overflow:hidden}
 #planningMap51>#map{width:100%;height:100%!important;min-height:0!important;border-radius:12px}
 #planning51 #planningRoute51{max-height:420px;min-height:160px;overflow:auto;flex:1;overscroll-behavior:contain}
-#planningRoute51 .triprow{grid-template-columns:28px 26px minmax(0,1fr) auto!important;padding:12px 2px;gap:7px}
-#planningRoute51 .triprow .tripactions{flex-direction:column;gap:6px;padding:0}
+#planningRoute51 .triprow{display:grid!important;grid-template-columns:28px 26px minmax(0,1fr) auto!important;padding:12px 2px;gap:7px;align-items:center}
+#planningRoute51 .triptext{width:auto!important;min-width:0;grid-column:auto!important}
+#planningRoute51 .triprow .tripactions{width:auto!important;grid-column:auto!important;flex-direction:column;flex-wrap:nowrap!important;gap:6px;padding:0;align-items:stretch}
 #planningRoute51 .triptext>b{font-size:15px;overflow-wrap:anywhere}#planningRoute51 .triprow button,#planningRoute51 .triprow .navlink{font-size:12px;padding:7px 10px}
 #planningRoute51 .route-note28{font-size:13px}#planning51 .planning-store51{align-items:center}
 @media(max-width:800px){#planning51 .planning-grid51{grid-template-columns:1fr}#planning51 .planning-grid51>.card{min-height:0}
