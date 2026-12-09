@@ -478,7 +478,7 @@ const style192=el58('style');style192.textContent=`
 .route-kind192{font-size:10px;color:var(--muted);flex:none}
 #planningRoute51 #tripList .route-row192 .route-note28{min-width:0;width:100%;min-height:32px;height:32px;margin:0!important;padding:5px 8px;font-size:13px}
 #planningRoute51 #tripList .route-row192 .tripactions{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;width:auto!important;gap:5px;padding:0}
-#planningRoute51 #tripList .route-row192 .tripactions>*{width:auto!important;min-height:32px;padding:6px 8px;font-size:12px;white-space:nowrap}
+#planningRoute51 #tripList .route-row192 .tripactions>*{width:auto!important;min-width:0!important;min-height:32px;padding:6px 8px;font-size:12px;white-space:nowrap}
 #planningRoute51 #tripList .route-row192 .tripnum{height:23px;width:23px;min-width:0;font-size:13px;display:grid;place-items:center}
 #planningRoute51 #tripList .route-row192 .drag-handle28{font-size:18px;min-width:16px;min-height:32px;padding:0}
 #planning51 #planningMap51{height:clamp(420px,54dvh,680px);min-height:420px}
