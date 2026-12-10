@@ -33,7 +33,7 @@ jobs:
           TTL_PASSWORD: ${{ secrets.TTL_PASSWORD }}
           TTL_ACCOUNTS_JSON: ${{ secrets.TTL_REBUILD_TEST_ACCOUNTS }}
           DIAGNOSTIC_OUTPUT: diagnostic.json
-        run: python experiments/ttl-browser-rebuild/ttl_browser_export.py
+        run: xvfb-run -a python experiments/ttl-browser-rebuild/ttl_browser_export.py
       - name: Keep sanitized diagnostic only
         if: always()
         uses: actions/upload-artifact@v4

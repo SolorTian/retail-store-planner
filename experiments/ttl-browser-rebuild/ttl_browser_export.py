@@ -141,16 +141,27 @@ def click_company_link(page,pattern,stage):
 def run_account(browser,account,password,year):
     context=browser.new_context(accept_downloads=True,locale='zh-TW',timezone_id='Asia/Taipei')
     context.set_default_timeout(25000);context.set_default_navigation_timeout(45000)
-    page=context.new_page();stage='login_open';statuses=[]
+    page=context.new_page();stage='login_open';statuses=[];opening={}
     def response_seen(response):
         if response.request.is_navigation_request() and response.frame==page.main_frame and urllib.parse.urlsplit(response.url).netloc=='ttl.unidyna.com':
             statuses.append({'stage':stage,'http':response.status,'path':urllib.parse.urlsplit(response.url).path})
     page.on('response',response_seen)
     try:
-        emit(stage,'started');response=page.goto(LOGIN_URL,wait_until='domcontentloaded');safe_page(page,stage)
-        if response and response.status>=400:raise StageFailure(stage,'http_'+str(response.status))
+        emit(stage,'started');response=page.goto(LOGIN_URL,wait_until='domcontentloaded')
+        company_url(page.url)
+        if response:
+            headers=response.headers
+            opening={'http':response.status,'serverCloudflare':headers.get('server','').lower()=='cloudflare',
+                     'challengeHeader':headers.get('cf-mitigated','').lower()=='challenge',
+                     'htmlResponse':'text/html' in headers.get('content-type','').lower()}
         username=page.locator('#user_account');password_field=page.locator('#user_pwd')
-        username.wait_for(state='visible');password_field.wait_for(state='visible')
+        try:
+            username.wait_for(state='visible',timeout=15000);password_field.wait_for(state='visible',timeout=15000)
+        except Exception:
+            safe_page(page,stage)
+            if response and response.status>=400:raise StageFailure(stage,'http_'+str(response.status)) from None
+            raise StageFailure(stage,'login_form_not_visible') from None
+        safe_page(page,stage)
         stage='login_submit';emit(stage,'started')
         username.fill(account);password_field.fill(password)
         # Normal UI login once; let the site's own JavaScript build its request.
@@ -189,12 +200,12 @@ def run_account(browser,account,password,year):
             if target.stat().st_size>MAX_DOWNLOAD:raise StageFailure(stage,'download_too_large')
             stage='excel_validation';result=parse_workbook(target.read_bytes(),year)
         emit(stage,'passed')
-        return {'ok':True,'stage':'complete',**result,'navigation':statuses}
+        return {'ok':True,'stage':'complete',**result,'opening':opening,'navigation':statuses}
     except StageFailure as exc:
-        return {'ok':False,'stage':exc.stage,'reason':exc.code,'navigation':statuses}
+        return {'ok':False,'stage':exc.stage,'reason':exc.code,'opening':opening,'navigation':statuses}
     except Exception as exc:
         # Never stringify browser exceptions: selectors may contain account identifiers.
-        return {'ok':False,'stage':stage,'reason':type(exc).__name__,'navigation':statuses}
+        return {'ok':False,'stage':stage,'reason':type(exc).__name__,'opening':opening,'navigation':statuses}
     finally:context.close()
 
 def main():
@@ -211,6 +222,16 @@ def main():
                 for index,row in enumerate(rows,1):
                     emit('account','started',index=index)
                     result=run_account(browser,row['account'],row['password'],year)
+                    result['browserMode']='standard-headless'
+                    if result.get('stage')=='login_open' and result.get('reason')=='http_403':
+                        # Controlled comparison on the same VM, before any credential was submitted.
+                        # No fingerprint overrides, proxy, stealth, challenge interaction or cookie import.
+                        emit('headed_comparison','started',index=index)
+                        headed=pw.chromium.launch(headless=False)
+                        try:comparison=run_account(headed,row['account'],row['password'],year)
+                        finally:headed.close()
+                        result['headedComparison']={'browserMode':'standard-headed',**comparison}
+                        if comparison['ok']:result={**comparison,'browserMode':'standard-headed','headlessComparison':result}
                     results.append({'accountIndex':index,**result});emit(result['stage'],'passed' if result['ok'] else 'failed',index=index,reason=result.get('reason'))
             finally:browser.close()
         result={'ok':all(r['ok'] for r in results),'mode':'read-only-no-database','year':year,'results':results,'seconds':round(time.monotonic()-started,1)}
