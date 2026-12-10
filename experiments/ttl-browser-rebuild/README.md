@@ -6,6 +6,8 @@ It starts a fresh standard Chromium session, opens the configured company login 
 
 It does not write schedules or connect to a database. It does not copy browser cookies, override browser fingerprints, bypass challenges, save passwords, publish screenshots, upload reports, or log business rows. Interactive verification is reported as a separate failure and is not solved automatically.
 
+If standard headless Chromium receives HTTP 403 on the initial login-page read, it compares standard headed Chromium on the same runner before any credential has been submitted. Dependencies are pinned after a verified GitHub installation. Linux and Windows test runs are recorded separately; success in one environment does not imply success in another.
+
 ## Inputs
 
 Existing GitHub Actions secrets `TTL_ACCOUNT` and `TTL_PASSWORD` supply a single test account. An optional secret `TTL_REBUILD_TEST_ACCOUNTS` supplies a JSON array of account/password objects for sequential independent sessions. Credentials must never be committed or provided as workflow-dispatch text inputs.

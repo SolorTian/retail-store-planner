@@ -12,7 +12,7 @@ concurrency:
 jobs:
   browser-export:
     if: github.repository == 'SolorTian/retail-store-planner'
-    runs-on: ubuntu-24.04
+    runs-on: windows-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
       - name: Install independent browser and Excel reader
         run: |
           python -m pip install -r experiments/ttl-browser-rebuild/requirements.txt
-          python -m playwright install --with-deps chromium
+          python -m playwright install chromium
       - name: Run offline validation
         run: python -m unittest discover -s experiments/ttl-browser-rebuild -p 'test_*.py'
       - name: Test normal UI login and report export without publishing business data
@@ -33,7 +33,7 @@ jobs:
           TTL_PASSWORD: ${{ secrets.TTL_PASSWORD }}
           TTL_ACCOUNTS_JSON: ${{ secrets.TTL_REBUILD_TEST_ACCOUNTS }}
           DIAGNOSTIC_OUTPUT: diagnostic.json
-        run: xvfb-run -a python experiments/ttl-browser-rebuild/ttl_browser_export.py
+        run: python experiments/ttl-browser-rebuild/ttl_browser_export.py
       - name: Keep sanitized diagnostic only
         if: always()
         uses: actions/upload-artifact@v4
