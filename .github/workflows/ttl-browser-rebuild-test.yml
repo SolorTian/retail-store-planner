@@ -1,0 +1,44 @@
+name: Independent TTL browser login and report test
+on:
+  push:
+    branches: ['ttl-backend-rebuild-20261210']
+    paths: ['.github/workflows/ttl-browser-rebuild-test.yml', 'experiments/ttl-browser-rebuild/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ttl-browser-rebuild-readonly
+  cancel-in-progress: false
+jobs:
+  browser-export:
+    if: github.repository == 'SolorTian/retail-store-planner'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install independent browser and Excel reader
+        run: |
+          python -m pip install -r experiments/ttl-browser-rebuild/requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Run offline validation
+        run: python -m unittest discover -s experiments/ttl-browser-rebuild -p 'test_*.py'
+      - name: Test normal UI login and report export without publishing business data
+        env:
+          TTL_ACCOUNT: ${{ secrets.TTL_ACCOUNT }}
+          TTL_PASSWORD: ${{ secrets.TTL_PASSWORD }}
+          TTL_ACCOUNTS_JSON: ${{ secrets.TTL_REBUILD_TEST_ACCOUNTS }}
+          DIAGNOSTIC_OUTPUT: diagnostic.json
+        run: python experiments/ttl-browser-rebuild/ttl_browser_export.py
+      - name: Keep sanitized diagnostic only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ttl-browser-diagnostic
+          path: diagnostic.json
+          if-no-files-found: ignore
+          retention-days: 3
