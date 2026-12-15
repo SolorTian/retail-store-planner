@@ -18,8 +18,10 @@ function Get-ImageKind([byte[]]$Bytes) {
 }
 function Get-RemotePhoto($Client, [string]$Url) {
     $response = $null; $stream = $null; $memory = $null
+    $deadline = New-Object Threading.CancellationTokenSource
+    $deadline.CancelAfter(60000)
     try {
-        $response = $Client.GetAsync($Url, [Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+        $response = $Client.GetAsync($Url, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $deadline.Token).GetAwaiter().GetResult()
         if (!$response.IsSuccessStatusCode) { throw ('HTTP ' + [int]$response.StatusCode) }
         $mime = [string]$response.Content.Headers.ContentType.MediaType
         if ($mime -notmatch '^image/(png|jpeg|webp)$') { throw ('Unexpected content type: ' + $mime + ' (possibly a login or block page)') }
@@ -27,7 +29,7 @@ function Get-RemotePhoto($Client, [string]$Url) {
         $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
         $memory = New-Object IO.MemoryStream
         $buffer = New-Object byte[] 65536
-        while (($n = $stream.Read($buffer,0,$buffer.Length)) -gt 0) {
+        while (($n = $stream.ReadAsync($buffer,0,$buffer.Length,$deadline.Token).GetAwaiter().GetResult()) -gt 0) {
             if ($memory.Length + $n -gt 20971520) { throw 'Image exceeds 20 MB' }
             $memory.Write($buffer,0,$n)
         }
@@ -35,7 +37,7 @@ function Get-RemotePhoto($Client, [string]$Url) {
         if (!(Get-ImageKind $bytes)) { throw 'Invalid image signature (not a supported original image)' }
         return ,$bytes
     } finally {
-        if ($stream) { $stream.Dispose() }; if ($memory) { $memory.Dispose() }; if ($response) { $response.Dispose() }
+        if ($stream) { $stream.Dispose() }; if ($memory) { $memory.Dispose() }; if ($response) { $response.Dispose() }; $deadline.Dispose()
     }
 }
 function Invoke-PhotoDownload([string]$InputPath, [scriptblock]$Transport) {
