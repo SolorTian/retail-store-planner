@@ -82,7 +82,14 @@ function Invoke-PhotoDownload([string]$InputPath, [scriptblock]$Transport) {
                 $receipt = [pscustomobject]@{name=$item.name;url=$item.url;sha256=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash}
                 $receipts.Add($receipt); $done.Add($file); $success = $true
                 break
-            } catch { $message = $_.Exception.Message; Write-Host ('  Attempt {0}: {1}' -f $attempt,$message); if ($attempt -lt 3) { Start-Sleep -Seconds $attempt } }
+            } catch {
+                $messages = New-Object 'Collections.Generic.List[string]'
+                $errorItem = $_.Exception
+                while ($errorItem) { $messages.Add($errorItem.Message); $errorItem = $errorItem.InnerException }
+                $message = $messages -join ' -> '
+                Write-Host ('  Attempt {0}: {1}' -f $attempt,$message)
+                if ($attempt -lt 3) { Start-Sleep -Seconds $attempt }
+            }
         }
         if (!$success) { $failed.Add([pscustomobject]@{name=$item.name;url=$item.url;reason=$message}) }
         [IO.File]::WriteAllText($receiptPath, (ConvertTo-Json -InputObject @($receipts.ToArray()) -Depth 5), (New-Object Text.UTF8Encoding($false)))
