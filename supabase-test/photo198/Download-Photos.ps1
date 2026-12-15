@@ -16,6 +16,12 @@ function Get-ImageKind([byte[]]$Bytes) {
     if ($Bytes.Length -ge 12 -and [Text.Encoding]::ASCII.GetString($Bytes,0,4) -eq 'RIFF' -and [Text.Encoding]::ASCII.GetString($Bytes,8,4) -eq 'WEBP') { return 'webp' }
     return ''
 }
+function Get-PhotoHash([string]$Path) {
+    $hash = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($Path)
+    try { return [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-','') }
+    finally { $stream.Dispose(); $hash.Dispose() }
+}
 function Get-RemotePhoto($Client, [string]$Url) {
     $response = $null; $stream = $null; $memory = $null
     $deadline = New-Object Threading.CancellationTokenSource
@@ -67,7 +73,7 @@ function Invoke-PhotoDownload([string]$InputPath, [scriptblock]$Transport) {
         Write-Host ('[{0}/{1}] {2}' -f $index,$items.Count,$item.name)
         if ((Test-Path -LiteralPath $file) -and ((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Photo destination must not be a link' }
         $old = $previous[[string]$item.name]
-        if ($old -and $old.url -ceq $item.url -and (Test-Path -LiteralPath $file) -and (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ceq $old.sha256) {
+        if ($old -and $old.url -ceq $item.url -and (Test-Path -LiteralPath $file) -and (Get-PhotoHash $file) -ceq $old.sha256) {
             $receipts.Add($old); $done.Add($file); Write-Host '  Already verified; skipped.'; continue
         }
         $success = $false; $message = ''
@@ -79,7 +85,7 @@ function Invoke-PhotoDownload([string]$InputPath, [scriptblock]$Transport) {
                 if ((Test-Path -LiteralPath $part) -and ((Get-Item -LiteralPath $part).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Temporary destination must not be a link' }
                 [IO.File]::WriteAllBytes($part, $bytes)
                 Move-Item -LiteralPath $part -Destination $file -Force
-                $receipt = [pscustomobject]@{name=$item.name;url=$item.url;sha256=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash}
+                $receipt = [pscustomobject]@{name=$item.name;url=$item.url;sha256=(Get-PhotoHash $file)}
                 $receipts.Add($receipt); $done.Add($file); $success = $true
                 break
             } catch {
