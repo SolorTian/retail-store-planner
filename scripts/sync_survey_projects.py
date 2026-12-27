@@ -120,7 +120,7 @@ def run_request(job_id):
      session=company_session(person_account,person_password);url,body=session('/ubmsys_task/batchlists');user=own_user(body.decode('utf-8'),person_account)
      codes={s['code'] for s in cfg['stores'] if (s.get('uid') or job['owner'])==binding['owner']}
      person_rows={}
-     for survey in cfg['surveys']:
+     for survey in [s for s in cfg['surveys'] if str(s['id']) != '0']:
       todo={1};done=set()
       while todo-done:
        page=min(todo-done);query={'page':page,'dept_id':user['dept_id'],'user_id[]':user['user_id'],'filter':'1','sort_mode':'1','daterange':job['start']+' ~ '+job['end'],'survey_name':survey['id']}
