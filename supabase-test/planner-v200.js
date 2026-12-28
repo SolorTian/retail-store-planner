@@ -75,9 +75,31 @@ document.getElementById('planningSearch51').setAttribute('aria-label','搜尋全
 let nearbyOn=false,nearbyPoint=null,nearbyLayer=null,nearbyUid='',locating=false;
 const nearbyButton=makeAction('附近5km',()=>toggleNearby());nearbyButton.id='nearbyStores200';nearbyButton.type='button';nearbyButton.setAttribute('aria-label','顯示手機附近5公里的業務王店家');nearbyButton.setAttribute('aria-pressed','false');
 const summary=document.getElementById('planningSummary51'),summaryLine=node('div',undefined,'route-summary200');summary.before(summaryLine);summaryLine.append(summary,nearbyButton);
+async function scheduleNearby203(code,button){
+ if(!plannerAccessReady()||routeSchedule193.busy)return;
+ const uid=cloudUser.uid,date=routeDate;
+ try{
+  const plan=UI203.nearbyPlan(records(),code,date,todayRouteDate(),routeSchedulePlan193,row=>structuredClone(preset52(channelKey52(row))),stopKind28);
+  if(!chosen.has(code)&&chosen.size>=300)throw Error('行程最多 300 點');
+  const key='planner-nearby-upload203:'+uid+':'+date+':'+code;
+  let requestId=deviceRead37(key)?.requestId;
+  if(!requestId){requestId=crypto.randomUUID();deviceWrite37(key,{requestId});}
+  routeSchedule193.busy=true;button.disabled=true;button.textContent='正在加入…';drawRouteSchedule193();
+  // Reuse the request ID on uncertain retries; the server also deduplicates the plan.
+  const result=await extensionRpc193('enqueue',{requestId,plan});
+  if(cloudUser?.uid!==uid||!plannerAccessReady())return;
+  if(!result.id)throw Error('排班要求尚未確認');
+  routeSchedule193={busy:false,uid,id:result.id,next:0,state:{status:result.status,result:result.result}};
+  deviceWrite37('planner-route-upload193:'+uid,{id:result.id});
+  if(routeDate===date)choose(code,true);
+  toast(result.status==='done'?'此店排班已完成，不會重複新增':date+' 已送出此店排班，背景處理中');
+  await refreshRouteSchedule193(true);
+ }catch(e){if(cloudUser?.uid===uid){routeUploadStatus193.textContent='此店排班尚未完成：'+e.message;toast(e.message);}}
+ finally{if(cloudUser?.uid===uid){routeSchedule193.busy=false;drawRouteSchedule193();}button.disabled=false;button.textContent='加入排班';}
+}
 function paintNearby(){if(nearbyLayer)nearbyLayer.clearLayers();if(!nearbyOn||!nearbyPoint||!map||!window.L||cloudUser?.uid!==nearbyUid)return;
  if(!nearbyLayer)nearbyLayer=L.layerGroup().addTo(map);const rows=Project200.nearby(records(),nearbyPoint,5);L.circle(nearbyPoint,{radius:5000,color:'#557d9c',weight:1,fillOpacity:.035,interactive:false}).addTo(nearbyLayer);L.circleMarker(nearbyPoint,{radius:7,color:'#fff',weight:2,fillColor:'#287bb3',fillOpacity:1}).bindTooltip('我的位置').addTo(nearbyLayer);
- for(const {row,km} of rows){if(chosen.has(row.code))continue;const popup=node('div');popup.append(node('strong',row.name),node('p',(km<1?Math.round(km*1000)+' 公尺':km.toFixed(1)+' 公里')+' · '+(row.channel||'')));const nav=node('a','導航','navlink primary');nav.href=navigateUrl(row);nav.target='_blank';nav.rel='noopener noreferrer';popup.append(nav,makeAction('加入路線',()=>choose(row.code,true)));L.marker(row.gps.map(Number),{icon:L.divIcon({className:'',html:'<div class="nearby-pin200">＋</div>',iconSize:[26,26],iconAnchor:[13,13]})}).bindPopup(popup).addTo(nearbyLayer);}
+ for(const {row,km} of rows){if(chosen.has(row.code))continue;const popup=node('div');popup.append(node('strong',row.name),node('p',(km<1?Math.round(km*1000)+' 公尺':km.toFixed(1)+' 公里')+' · '+(row.channel||'')));const nav=node('a','導航','navlink primary');nav.href=navigateUrl(row);nav.target='_blank';nav.rel='noopener noreferrer';const add=makeAction('加入排班',()=>scheduleNearby203(row.code,add));add.title='加入目前日期的地圖，並上傳至自己的業務王';popup.append(nav,add);L.marker(row.gps.map(Number),{icon:L.divIcon({className:'',html:'<div class="nearby-pin200">＋</div>',iconSize:[26,26],iconAnchor:[13,13]})}).bindPopup(popup).addTo(nearbyLayer);}
  nearbyButton.title='附近5公里共 '+rows.length+' 家業務王店家';
 }
 function toggleNearby(){if(locating)return;if(nearbyOn){nearbyOn=false;nearbyLayer?.clearLayers();nearbyButton.classList.remove('primary');nearbyButton.setAttribute('aria-pressed','false');return;}if(!plannerAccessReady()||!navigator.geolocation){toast('請先登入並允許手機定位');return;}const uid=cloudUser.uid;locating=true;nearbyButton.textContent='定位中';navigator.geolocation.getCurrentPosition(p=>{locating=false;nearbyButton.textContent='附近5km';if(cloudUser?.uid!==uid)return;nearbyOn=true;nearbyUid=uid;nearbyPoint=[p.coords.latitude,p.coords.longitude];ensureMap();paintNearby();nearbyButton.classList.add('primary');nearbyButton.setAttribute('aria-pressed','true');map.fitBounds(L.latLng(nearbyPoint).toBounds(10000),{padding:[20,20]});},()=>{locating=false;nearbyButton.textContent='附近5km';toast('無法取得目前位置，請允許此網站使用定位後再試');},{enableHighAccuracy:true,timeout:15000,maximumAge:60000});}
@@ -92,4 +114,3 @@ installerCard.append(node('h3','Chrome 背景同步外掛'),node('p','更新資�
 const css=node('style');css.textContent='.picture-followup200{padding:16px 0;border-bottom:1px solid var(--line);margin-bottom:18px}.picture-tools200{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}.picture-tools200 input{flex:1;min-width:160px}.picture-grid200{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.picture-card200{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:7px;overflow:hidden}.picture-card200 img{width:100%;height:190px;object-fit:contain;background:#f1f5f4}.picture-card200 small{font-size:11px;color:var(--muted)}.picture-card200 p{font-size:13px;white-space:pre-wrap}.picture-card200 button{margin-top:auto;font-size:13px;min-height:38px}.route-summary200{display:flex;align-items:center;gap:6px;flex:1;min-width:0}.route-summary200 #planningSummary51{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#nearbyStores200{display:none;flex:none;min-height:28px;padding:4px 7px;font-size:11px;white-space:nowrap}.nearby-pin200{width:26px;height:26px;border-radius:50%;background:#fff;border:2px solid #557d9c;color:#41657e;display:grid;place-items:center;font-weight:bold;box-shadow:0 1px 4px #0003}#extensionDownloadCard200 details{margin-top:12px}#extensionDownloadCard200 li{margin:9px 0;font-size:13px;line-height:1.7}@media(max-width:800px){#nearbyStores200{display:inline-flex}.picture-grid200{grid-template-columns:repeat(2,minmax(0,1fr))}.picture-card200 img{height:155px}.route-summary200{max-width:100%}}@media(max-width:420px){.picture-grid200{grid-template-columns:1fr}}';document.head.append(css);
 releaseButton.textContent='v2.01';releaseButton.setAttribute('aria-label','版本 v2.01，查看更新紀錄');render();
 })();
-
