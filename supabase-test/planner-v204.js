@@ -41,7 +41,7 @@ window.PlannerProgress206={
   if(trackingUid!==uid||!tracking||tracking.finished){trackingUid=uid;tracking={ids:[],operations:[],startedAt:Date.now(),finished:false};}
   const op={label,done:false,progress:'正在處理 '+label+'…'};tracking.operations=tracking.operations||[];tracking.operations.push(op);hidden=false;saveTrack();draw();
   const progress=text=>{if(cloudUser?.uid===uid&&!op.done&&text){op.progress=String(text).slice(0,300);draw();}};
-  try{return await fn(progress);}catch(err){op.error=err.message||'操作未完成';throw err;}finally{op.done=true;if(!op.error)op.progress='已完成';if(cloudUser?.uid===uid){saveTrack();draw();}}
+  try{return await fn(progress);}catch(err){op.error=err.message||'操作未完成';throw err;}finally{op.done=true;if(!op.error)op.progress=tracking?.ids.length?'更新要求已送出，處理進度請看上方':'已完成';if(cloudUser?.uid===uid){saveTrack();draw();}}
  }
 };
 const refreshBefore=refreshDesktop189;refreshDesktop189=async function(force=false){const result=await refreshBefore(force);draw();return result;};
