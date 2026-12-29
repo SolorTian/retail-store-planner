@@ -16,25 +16,36 @@ const storageKey=uid=>'planner-update-progress204:'+uid;
 function saveTrack(){if(trackingUid)deviceWrite37(storageKey(trackingUid),tracking?.finished?null:tracking);}
 function draw(){
  if(!tracking||trackingUid!==cloudUser?.uid||!plannerAccessReady()){dialog.close();reopen.hidden=true;return;}
- const state=UI204.summary(tracking.ids,desktop189.state?.jobs||[]),finished=tracking.finished||state.finished;
- if(state.finished&&tracking.ids.length){tracking.finished=true;saveTrack();}
- const failed=tracking.error||state.failed,active=!finished;
+ const state=UI204.summary(tracking.ids,desktop189.state?.jobs||[]),operations=tracking.operations||[],opsFinished=operations.every(x=>x.done),allFinished=!tracking.sending&&(tracking.ids.length||operations.length)&&(tracking.ids.length?state.finished:true)&&opsFinished,finished=tracking.finished||allFinished;
+ if(allFinished){tracking.finished=true;saveTrack();}
+ const failed=tracking.error||state.failed||operations.some(x=>x.error),active=!finished;
  title.textContent=finished?(failed?'更新未全部完成':'資料更新完成'):'資料更新中';spinner.hidden=!active;
  close.hidden=active&&!admin58();close.textContent=active?'收起進度':'知道了';reopen.hidden=!hidden||finished;
- detail.textContent=tracking.error||desktop189.error||(finished?(failed?'請查看下方原因，原有資料仍保留。':'全部資料已儲存並核對完成。'):!tracking.ids.length?'正在送出更新要求…':!desktop189.state?.online?'等待背景電腦接單；更新要求已保留，電腦連線後會繼續。':'正在更新，請保持此頁開啟。');
+ detail.textContent=tracking.error||(tracking.ids.length?desktop189.error:'')||operations.find(x=>!x.done)?.progress||(finished?(failed?'請查看下方原因，原有資料仍保留。':'全部資料已儲存並核對完成。'):!tracking.ids.length?'正在送出更新要求…':!desktop189.state?.online?'等待背景電腦接單；更新要求已保留，電腦連線後會繼續。':'正在更新，請保持此頁開啟。');
  count.textContent=tracking.ids.length?'已完成 '+state.done+' / '+state.total+' 位'+(state.failed?' · '+state.failed+' 位未完成':''):'';bar.hidden=!tracking.ids.length;bar.max=Math.max(1,state.total);bar.value=state.done+state.failed;
  rows.replaceChildren();for(const id of tracking.ids){const j=state.found.find(x=>x.id===id),row=e('article'),name=e('strong',j?audit197.person(j,'owner'):'正在確認更新對象'),status=e('p',j?j.error||j.progress||({queued:'已受理，等待接單',running:'正在處理',done:'已儲存並核對',failed:'更新失敗'}[j.status]||j.status):'正在重新取得後台進度');row.append(name,status);const steps=e('ol',undefined,'update-steps204'),phase=j?UI204.phase(j):0;['等待接單','確認登入','下載整表','補齊資料','儲存核對','完成'].forEach((label,i)=>{const item=e('li',label);item.className=j?.status==='failed'?'failed':i<phase?'done':i===phase?'current':'';steps.append(item);});row.append(steps);rows.append(row);}
+ for(const op of operations){const row=e('article');row.append(e('strong',op.label),e('p',op.error||op.progress||(op.done?'已完成':'正在處理…')));rows.append(row);}
  if(!hidden&&!dialog.open)dialog.showModal();if(hidden&&dialog.open)dialog.close();
 }
 dialog.addEventListener('cancel',event=>{event.preventDefault();if(admin58()||tracking?.finished){hidden=true;dialog.close();draw();}});
 const rpcBefore=desktopRpc189;desktopRpc189=async function(action,payload={}){
  if(action!=='enqueue'||!plannerAccessReady())return rpcBefore(action,payload);
- const uid=cloudUser.uid;if(trackingUid!==uid||!tracking||tracking.finished){trackingUid=uid;tracking={ids:[],startedAt:Date.now(),finished:false};}hidden=false;tracking.error='';saveTrack();draw();
+ const uid=cloudUser.uid;if(trackingUid!==uid||!tracking||tracking.finished){trackingUid=uid;tracking={ids:[],startedAt:Date.now(),finished:false};}hidden=false;tracking.error='';tracking.sending=(tracking.sending||0)+1;saveTrack();draw();
  try{const result=await rpcBefore(action,payload);if(cloudUser?.uid!==uid)return result;const ids=(result.jobs||[]).map(j=>j.id);if(!ids.length)throw Error('尚未建立更新工作，請確認業務王帳號綁定');tracking.ids=[...new Set([...tracking.ids,...ids])];saveTrack();draw();return result;}
- catch(err){if(cloudUser?.uid===uid){if(!tracking.ids.length){tracking.error='更新要求未送出：'+err.message;tracking.finished=true;saveTrack();}draw();}throw err;}
+ catch(err){if(cloudUser?.uid===uid){if(!tracking.ids.length){tracking.error='更新要求未送出：'+err.message;tracking.finished=true;saveTrack();}draw();}throw err;}finally{if(trackingUid===uid){tracking.sending=Math.max(0,(tracking.sending||0)-1);saveTrack();draw();}}
+};
+// Reuse the same modal for local reads, reports, and buttons that do not enqueue a desktop job.
+window.PlannerProgress206={
+ async run(label,fn){
+  if(!plannerAccessReady())return fn(()=>{});const uid=cloudUser.uid;
+  if(trackingUid!==uid||!tracking||tracking.finished){trackingUid=uid;tracking={ids:[],operations:[],startedAt:Date.now(),finished:false};}
+  const op={label,done:false,progress:'正在處理 '+label+'…'};tracking.operations=tracking.operations||[];tracking.operations.push(op);hidden=false;saveTrack();draw();
+  const progress=text=>{if(cloudUser?.uid===uid&&!op.done&&text){op.progress=String(text).slice(0,300);draw();}};
+  try{return await fn(progress);}catch(err){op.error=err.message||'操作未完成';throw err;}finally{op.done=true;if(!op.error)op.progress='已完成';if(cloudUser?.uid===uid){saveTrack();draw();}}
+ }
 };
 const refreshBefore=refreshDesktop189;refreshDesktop189=async function(force=false){const result=await refreshBefore(force);draw();return result;};
-const renderBefore=render;render=function(){renderBefore();if(headerButton)headerButton.hidden=!plannerAccessReady();linkCard.hidden=!admin58();if(!plannerAccessReady()){tracking=null;trackingUid='';linkUid='';downloadURL='';dialog.close();reopen.hidden=true;return;}if(trackingUid!==cloudUser.uid){trackingUid=cloudUser.uid;tracking=deviceRead37(storageKey(trackingUid));hidden=false;}loadLink();draw();};
+const renderBefore=render;render=function(){renderBefore();if(headerButton)headerButton.hidden=!plannerAccessReady();linkCard.hidden=!admin58();if(!plannerAccessReady()){tracking=null;trackingUid='';linkUid='';downloadURL='';dialog.close();reopen.hidden=true;return;}if(trackingUid!==cloudUser.uid){trackingUid=cloudUser.uid;tracking=deviceRead37(storageKey(trackingUid));if(tracking){tracking.sending=0;for(const op of tracking.operations||[])if(!op.done){op.done=true;op.error='頁面已重新載入，請確認原操作結果後再重試';}}hidden=false;}loadLink();draw();};
 setInterval(async()=>{if(!plannerAccessReady()||!tracking||tracking.finished||polling)return;polling=true;try{await refreshDesktop189(true);}finally{polling=false;}},4000);
 const css=e('style');css.textContent='.download-settings204{margin-top:12px}.download-settings204 summary{cursor:pointer}.download-settings204 form{display:flex;gap:8px;margin-top:12px}.download-settings204 input{flex:1}.update-progress204{width:min(700px,94vw);max-height:90dvh;overflow:auto;border:0;border-radius:18px;padding:24px;color:var(--ink);box-shadow:0 12px 60px #0003}.update-progress204::backdrop{background:#102d36a8}.update-head204{display:flex;align-items:center;gap:12px}.update-head204 h2{margin:0;font-size:21px;flex:1}.update-head204 button{font-size:13px;min-height:36px;padding:6px 10px}.update-spinner204{display:inline-block;width:24px;height:24px;flex:none;border:3px solid #d6e7e2;border-top-color:#19756a;border-radius:50%;animation:spin204 1s linear infinite}.update-spinner204[hidden]{display:none}.update-progress204>p{line-height:1.7;font-size:14px}.update-progress204 progress{width:100%;height:9px}.update-progress204 article{padding:14px 0;border-bottom:1px solid var(--line)}.update-progress204 article p{font-size:13px;line-height:1.6}.update-steps204{display:flex;list-style:none;margin:12px 0 0;padding:0;gap:4px}.update-steps204 li{flex:1;font-size:11px;text-align:center;border-top:4px solid #e0e8ea;padding-top:7px;color:#728187}.update-steps204 li.done{border-color:#258c7d;color:#258c7d}.update-steps204 li.current{border-color:#258c7d;color:var(--ink);font-weight:bold}.update-steps204 li.failed{border-color:#c97154}#reopenProgress204{font-size:12px;min-height:34px;padding:6px 10px;margin-right:8px}@keyframes spin204{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.update-spinner204{animation-duration:3s}}@media(max-width:600px){.update-progress204{padding:18px}.update-steps204{flex-wrap:wrap}.update-steps204 li{flex:1 1 28%}.download-settings204 form{flex-wrap:wrap}}';document.head.append(css);
 releaseButton.textContent='v2.04';releaseButton.setAttribute('aria-label','版本 v2.04，查看更新紀錄');render();
