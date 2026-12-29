@@ -3,7 +3,7 @@
 const fuelForm=document.getElementById('fuelForm30'),fetchButton=document.getElementById('fuelFetch30'),fuelActions=document.createElement('div');fuelActions.id='fuelActions206';fuelActions.className='fuel-actions206';fetchButton.before(fuelActions);fuelActions.append(fetchButton,fetcButton66);fetcButton66.type='button';
 const style=document.createElement('style');style.textContent='.fuel-actions206{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}.fuel-actions206>button{width:auto;flex:none;white-space:nowrap}@media(max-width:600px){.fuel-actions206{gap:6px}.fuel-actions206>button{font-size:12px;padding:9px 10px;min-height:42px}}';document.head.append(style);
 const updateLabel=text=>/^(更新|重新更新|重新載入|重新比對|取得.*資料|讀取已存資料)/.test(String(text||'').trim());
-function statusNode(button){return button?.closest('#panel-projects')?document.getElementById('surveyStatus69'):button?.closest('#panel-fuel')?document.getElementById('fuelStatus30'):null;}
+function statusNode(button){return button?.closest('.picture-inbox201')?.querySelector('.picture-range201 + p')||(button?.closest('#panel-projects')?document.getElementById('surveyStatus69'):button?.closest('#panel-fuel')?document.getElementById('fuelStatus30'):null);}
 async function finishSurvey(progress,uid){
  if(!job69?.id||!['pending','reading'].includes(job69.status))return;
  const id=job69.id;for(;;){
@@ -16,10 +16,10 @@ async function finishSurvey(progress,uid){
  }
 }
 async function runUpdate(label,fn,button){
- const uid=cloudUser?.uid,status=statusNode(button),before=status?.textContent||'',project=!!button?.closest('#panel-projects');
+ const uid=cloudUser?.uid,status=statusNode(button),before=status?.textContent||'',project=!!button?.closest('#panel-projects'),surveyRequest=project&&!button?.closest('.picture-inbox201')&&/更新資料|更新圖片|報表|問卷/.test(label);
  try{return await PlannerProgress206.run(label,async progress=>{
   const timer=setInterval(()=>{if(cloudUser?.uid===uid&&status?.textContent&&status.textContent!==before)progress(status.textContent);},350);
-  try{const result=await fn();if(project)await finishSurvey(progress,uid);const text=status?.textContent||'';if(text!==before&&/失敗|未完成|未啟動|尚未確認|無法/.test(text))throw Error(text);return result;}finally{clearInterval(timer);}
+  try{const result=await fn();if(surveyRequest)await finishSurvey(progress,uid);const text=status?.textContent||'';if(/失敗|未完成|未啟動|尚未確認|無法/.test(text))throw Error(text);return result;}finally{clearInterval(timer);}
  });}catch(err){toast(err.message);}
 }
 const guarded=new WeakMap();
